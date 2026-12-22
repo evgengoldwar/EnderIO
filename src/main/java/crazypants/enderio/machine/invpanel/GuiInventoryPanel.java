@@ -60,11 +60,14 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
     private static final int PANEL_X = InventoryPanelContainer.PANEL_X;
     private static final int PANEL_WIDTH = InventoryPanelContainer.PANEL_WIDTH;
     /** Left column: buttons, filter slot and stored recipes. */
-    private static final int INPUT_WIDTH = InventoryPanelContainer.INPUT_WIDTH;
     private static final int LEFT_X = InventoryPanelContainer.LEFT_X;
     private static final int LEFT_WIDTH = InventoryPanelContainer.LEFT_WIDTH;
-    private static final int LEFT_BUTTON_X = LEFT_X + 4;
-    private static final int RECIPE_Y = 84;
+    private static final int LEFT_BUTTON_X = LEFT_X + 14;
+    /** Stored recipes, two per row below the input slots. */
+    private static final int RECIPE_X = InventoryPanelContainer.INPUT_SLOT_X;
+    private static final int RECIPE_Y = InventoryPanelContainer.INPUT_SLOT_Y
+            + InventoryPanelContainer.INPUT_ROWS * 18
+            + 6;
 
     /** Right column: the fuel tank. */
     private static final int SIDE_X = PANEL_X + PANEL_WIDTH + 1;
@@ -124,7 +127,6 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
     private int pendingRefillTicks;
 
     private final String headerCrafting;
-    private final String headerInput;
     private final String headerStorage;
     private final String headerInventory;
     private final String infoTextOffline;
@@ -139,7 +141,7 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
         configB.visible = false;
 
         for (int i = 0; i < TileInventoryPanel.MAX_STORED_CRAFTING_RECIPES; i++) {
-            ghostSlots.add(new RecipeSlot(i, LEFT_BUTTON_X, RECIPE_Y + i * 18));
+            ghostSlots.add(new RecipeSlot(i, RECIPE_X + (i % 2) * 18, RECIPE_Y + (i / 2) * 18));
         }
 
         this.view = new DatabaseView();
@@ -192,7 +194,6 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
         textFields.add(tfFilter);
 
         headerCrafting = EnderIO.lang.localize("gui.inventorypanel.header.crafting");
-        headerInput = EnderIO.lang.localize("gui.inventorypanel.header.input");
         headerStorage = EnderIO.lang.localizeExact("tile.blockInventoryPanel.name");
         headerInventory = EnderIO.lang.localizeExact("container.inventory");
         infoTextOffline = EnderIO.lang.localize("gui.inventorypanel.info.offline");
@@ -456,23 +457,15 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
                 && c.hasNewCraftingRecipe();
 
         // left column with buttons, filter and stored recipes
-        int leftHeight = RECIPE_Y + numStoredRecipes * 18 + (showAddRecipe ? 16 : 0) + 3;
+        int recipeCells = numStoredRecipes + (showAddRecipe ? 1 : 0);
+        int leftHeight = recipeCells > 0 ? RECIPE_Y + ((recipeCells + 1) / 2) * 18 + 3 : RECIPE_Y - 3;
         drawPanel(sx + LEFT_X, sy, LEFT_WIDTH, leftHeight);
-        for (int i = 0; i < numStoredRecipes; i++) {
-            drawSlot(sx + LEFT_BUTTON_X, sy + RECIPE_Y + i * 18);
-        }
-
-        // input slots
-        int inputBottom = InventoryPanelContainer.INPUT_SLOT_Y + InventoryPanelContainer.INPUT_ROWS * 18;
-        drawPanel(sx, sy, INPUT_WIDTH, inputBottom + 4);
         for (Slot slot : c.getInputSlots()) {
             drawSlot(sx + slot.xDisplayPosition, sy + slot.yDisplayPosition);
         }
-        getFontRenderer().drawString(
-                getFontRenderer().trimStringToWidth(headerInput, INPUT_WIDTH - 8),
-                sx + InventoryPanelContainer.INPUT_SLOT_X,
-                sy + 6,
-                0x404040);
+        for (int i = 0; i < numStoredRecipes; i++) {
+            drawSlot(sx + RECIPE_X + (i % 2) * 18, sy + RECIPE_Y + (i / 2) * 18);
+        }
 
         // right column with the tank
         if (!Config.inventoryPanelFree) {
@@ -552,10 +545,14 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
         }
 
         if (showAddRecipe) {
-            btnAddStoredRecipe.setBounds(LEFT_BUTTON_X + 2, RECIPE_Y + numStoredRecipes * 18, 12, 14);
+            btnAddStoredRecipe.setBounds(
+                    RECIPE_X + (numStoredRecipes % 2) * 18 + 2,
+                    RECIPE_Y + (numStoredRecipes / 2) * 18 + 1,
+                    12,
+                    14);
             boolean hover = btnAddStoredRecipe.contains(mouseX - sx, mouseY - sy);
             drawTexturedModalRect(
-                    sx + LEFT_BUTTON_X,
+                    sx + btnAddStoredRecipe.x - 2,
                     sy + btnAddStoredRecipe.y,
                     182,
                     hover ? 241 : 225,
