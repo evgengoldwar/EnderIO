@@ -869,18 +869,6 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
         ClearButton(GuiInventoryPanel gui, int id, int x, int y) {
             super(gui, id, x, y, EnderWidget.X_BUT, EnderWidget.X_BUT_PRESSED, EnderWidget.X_BUT_HOVER);
         }
-
-        void setPosition(int x, int y) {
-            if (x == xOrigin && y == yOrigin) {
-                return;
-            }
-            xOrigin = x;
-            yOrigin = y;
-            if (toolTipText != null) {
-                // the tooltip area is fixed when it is created
-                setToolTip(new GuiToolTip(getBounds(), toolTipText));
-            }
-        }
     }
 
     static class InvSlot extends GhostSlot {
