@@ -38,15 +38,16 @@ import crazypants.enderio.network.PacketHandler;
 
 public class InventoryPanelContainer extends AbstractMachineContainer<TileInventoryPanel> implements ChangeLog {
 
-    /** Left edge of the main panel. The area left of it holds the tabs of the stored recipes. */
-    public static final int PANEL_X = 24;
+    /** Left edge of the main panel. The column left of it holds the buttons, the filter and the stored recipes. */
+    public static final int LEFT_WIDTH = 24;
+    public static final int PANEL_X = LEFT_WIDTH + 1;
     public static final int PANEL_WIDTH = 195;
 
     public static final int CRAFTING_GRID_X = PANEL_X + 30;
     public static final int CRAFTING_RESULT_X = PANEL_X + 122;
     public static final int PLAYER_INV_X = PANEL_X + 8;
 
-    public static final int FILTER_SLOT_X = PANEL_X + PANEL_WIDTH + 5;
+    public static final int FILTER_SLOT_X = 4;
     public static final int FILTER_SLOT_Y = 63;
 
     // Slot positions of the default layout. The GUI moves the slots when it changes the number of item rows.

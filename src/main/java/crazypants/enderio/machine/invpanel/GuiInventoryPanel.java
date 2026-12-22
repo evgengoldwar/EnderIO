@@ -59,9 +59,15 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
 
     private static final int PANEL_X = InventoryPanelContainer.PANEL_X;
     private static final int PANEL_WIDTH = InventoryPanelContainer.PANEL_WIDTH;
+    /** Left column: buttons, filter slot and stored recipes. */
+    private static final int LEFT_X = 0;
+    private static final int LEFT_WIDTH = InventoryPanelContainer.LEFT_WIDTH;
+    private static final int LEFT_BUTTON_X = LEFT_X + 4;
+    private static final int RECIPE_Y = 84;
+
+    /** Right column: the fuel tank. */
     private static final int SIDE_X = PANEL_X + PANEL_WIDTH + 1;
     private static final int SIDE_WIDTH = 24;
-    private static final int SIDE_BUTTON_X = SIDE_X + 4;
 
     private static final ResourceLocation CREATIVE_TABS_TEXTURE = new ResourceLocation(
             "textures/gui/container/creative_inventory/tabs.png");
@@ -83,7 +89,7 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
     /** Height of everything except the item rows. */
     private static final int FIXED_HEIGHT = GRID_Y + 14 + 54 + 14 + 76 + 6;
 
-    private static final int TANK_Y = 84;
+    private static final int TANK_Y = 6;
 
     /** Bit in the stored sort mode that remembers if the GUI is expanded. */
     private static final int EXPANDED_FLAG = 0x100;
@@ -131,7 +137,7 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
         configB.visible = false;
 
         for (int i = 0; i < TileInventoryPanel.MAX_STORED_CRAFTING_RECIPES; i++) {
-            ghostSlots.add(new RecipeSlot(i, 7, 7 + i * 20));
+            ghostSlots.add(new RecipeSlot(i, LEFT_BUTTON_X, RECIPE_Y + i * 18));
         }
 
         this.view = new DatabaseView();
@@ -146,7 +152,7 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
 
         FontRenderer fr = Minecraft.getMinecraft().fontRenderer;
 
-        btnSort = new IconButton(this, ID_SORT, SIDE_BUTTON_X, 6, getSortOrderIcon()) {
+        btnSort = new IconButton(this, ID_SORT, LEFT_BUTTON_X, 6, getSortOrderIcon()) {
 
             @Override
             public boolean mousePressed(Minecraft mc, int x, int y) {
@@ -163,7 +169,7 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
             }
         };
 
-        btnSync = new ToggleButton(this, ID_SYNC, SIDE_BUTTON_X, 24, IconEIO.CROSS, IconEIO.TICK);
+        btnSync = new ToggleButton(this, ID_SYNC, LEFT_BUTTON_X, 24, IconEIO.CROSS, IconEIO.TICK);
         btnSync.setToolTip(EnderIO.lang.localize("gui.inventorypanel.tooltip.sync"));
         btnSync.setSelectedToolTip(EnderIO.lang.localize("gui.enabled"));
         btnSync.setUnselectedToolTip(EnderIO.lang.localize("gui.disabled"));
@@ -172,7 +178,7 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
             btnSync.enabled = false;
         }
 
-        btnExpand = new IconButton(this, ID_EXPAND, SIDE_BUTTON_X, 42, IconEIO.SINGLE_PLUS);
+        btnExpand = new IconButton(this, ID_EXPAND, LEFT_BUTTON_X, 42, IconEIO.SINGLE_PLUS);
         updateExpandButton();
 
         tfFilter = new TextFieldEnder(fr, SEARCH_X + 2, 6, SEARCH_WIDTH - 3, 10);
@@ -329,8 +335,8 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
 
         inventoryArea.setBounds(GRID_X, GRID_Y, GHOST_COLUMNS * 18, rows * 18);
         btnRefill.setBounds(PANEL_X + 150, craftingTop + 16, 20, 20);
-        int tankHeight = Math.max(30, Math.min(gridBottom, ySize - 10) - TANK_Y - 2);
-        tankArea.setBounds(SIDE_BUTTON_X, TANK_Y + 1, 16, tankHeight);
+        // the tank is as tall as the header and the item grid together
+        tankArea.setBounds(SIDE_X + 4, TANK_Y, 16, gridBottom - 2 - TANK_Y);
 
         getContainer().setLayout(craftingTop, inventoryTop);
 
@@ -440,9 +446,22 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
         int sy = guiTop;
         TileInventoryPanel te = getTileEntity();
 
-        // side column with buttons, filter and tank
-        int sideHeight = Math.max(tankArea.y + tankArea.height + 7, 66 + 22);
-        drawPanel(sx + SIDE_X, sy, SIDE_WIDTH, sideHeight);
+        InventoryPanelContainer c = getContainer();
+        int numStoredRecipes = te.getStoredCraftingRecipes();
+        boolean showAddRecipe = numStoredRecipes < TileInventoryPanel.MAX_STORED_CRAFTING_RECIPES
+                && c.hasNewCraftingRecipe();
+
+        // left column with buttons, filter and stored recipes
+        int leftHeight = RECIPE_Y + numStoredRecipes * 18 + (showAddRecipe ? 16 : 0) + 3;
+        drawPanel(sx + LEFT_X, sy, LEFT_WIDTH, leftHeight);
+        for (int i = 0; i < numStoredRecipes; i++) {
+            drawSlot(sx + LEFT_BUTTON_X, sy + RECIPE_Y + i * 18);
+        }
+
+        // right column with the tank
+        if (!Config.inventoryPanelFree) {
+            drawPanel(sx + SIDE_X, sy, SIDE_WIDTH, tankArea.y + tankArea.height + 6);
+        }
         // main panel
         drawPanel(sx + PANEL_X, sy, PANEL_WIDTH, ySize);
 
@@ -460,7 +479,6 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
         }
 
         // crafting grid and result
-        InventoryPanelContainer c = getContainer();
         for (Slot slot : c.getCraftingGridSlots()) {
             drawSlot(sx + slot.xDisplayPosition, sy + slot.yDisplayPosition);
         }
@@ -517,30 +535,16 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
             drawTexturedModalRect(sx + btnRefill.x - 2, sy + btnRefill.y - 2, iconX, 232, 24, 24);
         }
 
-        int y = sy;
-        int numStoredRecipes = te.getStoredCraftingRecipes();
-        if (numStoredRecipes == 1) {
-            drawTexturedModalRect(sx, y, 227, 225, 28, 30);
-            y += 30;
-        } else if (numStoredRecipes > 1) {
-            drawTexturedModalRect(sx, y, 227, 225, 28, 24);
-            y += 24;
-            for (int i = 1; i < numStoredRecipes - 1; i++) {
-                drawTexturedModalRect(sx, y, 198, 229, 28, 20);
-                y += 20;
-            }
-            drawTexturedModalRect(sx, y, 198, 229, 28, 26);
-            y += 26;
-        }
-
-        if (numStoredRecipes < TileInventoryPanel.MAX_STORED_CRAFTING_RECIPES && c.hasNewCraftingRecipe()) {
-            y += 2;
-            btnAddStoredRecipe.x = 9;
-            btnAddStoredRecipe.y = y - sy;
-            btnAddStoredRecipe.width = 12;
-            btnAddStoredRecipe.height = 14;
+        if (showAddRecipe) {
+            btnAddStoredRecipe.setBounds(LEFT_BUTTON_X + 2, RECIPE_Y + numStoredRecipes * 18, 12, 14);
             boolean hover = btnAddStoredRecipe.contains(mouseX - sx, mouseY - sy);
-            drawTexturedModalRect(sx + 9, y, 182, hover ? 241 : 225, 15, 14);
+            drawTexturedModalRect(
+                    sx + LEFT_BUTTON_X,
+                    sy + btnAddStoredRecipe.y,
+                    182,
+                    hover ? 241 : 225,
+                    15,
+                    14);
         } else {
             btnAddStoredRecipe.width = 0;
             btnAddStoredRecipe.height = 0;
