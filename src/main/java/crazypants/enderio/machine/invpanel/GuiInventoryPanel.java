@@ -16,6 +16,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.ResourceLocation;
 
+import org.lwjgl.input.Mouse;
 import org.lwjgl.opengl.GL11;
 
 import com.enderio.core.client.gui.button.IconButton;
@@ -30,7 +31,9 @@ import com.enderio.core.client.render.RenderUtil;
 import com.enderio.core.common.util.ItemUtil;
 
 import codechicken.nei.LayoutManager;
+import yalter.mousetweaks.api.IMTModGuiContainer;
 import cpw.mods.fml.common.Loader;
+import cpw.mods.fml.common.Optional;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import crazypants.enderio.EnderIO;
@@ -47,7 +50,8 @@ import crazypants.enderio.network.PacketHandler;
 import crazypants.enderio.tool.SmartTank;
 
 @SideOnly(Side.CLIENT)
-public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
+@Optional.Interface(iface = "yalter.mousetweaks.api.IMTModGuiContainer", modid = "MouseTweaks")
+public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> implements IMTModGuiContainer {
 
     private static final ResourceLocation CRAFTING_TABLE_TEXTURE = new ResourceLocation(
             "textures/gui/container/crafting_table.png");
@@ -84,6 +88,10 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
     private static final int SEARCH_WIDTH = PANEL_X + 8 + 9 * 18 - 2 - SEARCH_X;
 
     private static final int GRID_X = PANEL_X + 8;
+
+    /** The clear button sits at the bottom right corner of the crafting grid. */
+    private static final int CLEAR_X = InventoryPanelContainer.CRAFTING_GRID_X + 3 * 18 + 1;
+    private static final int CLEAR_DY = 3 * 18 - 2 - 8;
     private static final int GRID_Y = 18;
     private static final int GHOST_COLUMNS = 9;
     private static final int MIN_ROWS = 2;
@@ -189,7 +197,7 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
         tfFilter.setEnableBackgroundDrawing(false);
         setText(tfFilter, te.getGuiFilterString());
 
-        btnClear = new ClearButton(this, ID_CLEAR, InventoryPanelContainer.CRAFTING_GRID_X - 13, craftingTop);
+        btnClear = new ClearButton(this, ID_CLEAR, CLEAR_X, craftingTop + CLEAR_DY);
 
         textFields.add(tfFilter);
 
@@ -367,7 +375,7 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
         btnSort.onGuiInit();
         btnSync.onGuiInit();
         btnExpand.onGuiInit();
-        btnClear.setPosition(InventoryPanelContainer.CRAFTING_GRID_X - 13, craftingTop);
+        btnClear.setPosition(CLEAR_X, craftingTop + CLEAR_DY);
         btnClear.onGuiInit();
         draggingThumb = false;
         setScrollPos(scrollPos);
@@ -936,6 +944,84 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
                     getTileEntity().removeStoredCraftingRecipe(recipeSlot.index);
                 }
             }
+        }
+    }
+
+    // --- Mouse Tweaks ---
+    // Without this Mouse Tweaks does not know that the crafting result is an output slot, so dragging or scrolling
+    // over it would treat it like a normal slot.
+
+    @Override
+    public int getAPIVersion() {
+        return 1;
+    }
+
+    @Override
+    public String getModName() {
+        return "EnderIO";
+    }
+
+    @Override
+    public boolean isMouseTweaksDisabled() {
+        return false;
+    }
+
+    @Override
+    public boolean isWheelTweakDisabled() {
+        return false;
+    }
+
+    @Override
+    public boolean isCraftingOutputSlot(Object modContainer, Object slot) {
+        return slot != null && slot == getContainer().getCraftingResultSlot();
+    }
+
+    @Override
+    public Object getModContainer() {
+        return inventorySlots;
+    }
+
+    @Override
+    public int getModSlotCount(Object modContainer) {
+        return inventorySlots.inventorySlots.size();
+    }
+
+    @Override
+    public Object getModSlot(Object modContainer, int slotNumber) {
+        return inventorySlots.getSlot(slotNumber);
+    }
+
+    @Override
+    public Object getModSelectedSlot(Object modContainer, int slotCount) {
+        int mouseX = Mouse.getX() * width / mc.displayWidth - guiLeft;
+        int mouseY = height - Mouse.getY() * height / mc.displayHeight - 1 - guiTop;
+        for (int i = 0; i < slotCount && i < inventorySlots.inventorySlots.size(); i++) {
+            Slot slot = inventorySlots.getSlot(i);
+            if (mouseX >= slot.xDisplayPosition - 1 && mouseX < slot.xDisplayPosition + 17
+                    && mouseY >= slot.yDisplayPosition - 1
+                    && mouseY < slot.yDisplayPosition + 17) {
+                return slot;
+            }
+        }
+        return null;
+    }
+
+    @Override
+    public void clickModSlot(Object modContainer, Object slot, int mouseButton, boolean shiftPressed) {
+        mc.playerController.windowClick(
+                inventorySlots.windowId,
+                ((Slot) slot).slotNumber,
+                mouseButton,
+                shiftPressed ? 1 : 0,
+                mc.thePlayer);
+    }
+
+    @Override
+    @Optional.Method(modid = "MouseTweaks")
+    public void disableRMBDragIfRequired(Object modContainer, Object firstSlot, boolean shouldClick) {
+        yalter.mousetweaks.DeobfuscationLayer.disableVanillaRMBDrag(this);
+        if (shouldClick && firstSlot != null) {
+            clickModSlot(modContainer, firstSlot, 1, false);
         }
     }
 

@@ -422,6 +422,10 @@ public class InventoryPanelContainer extends AbstractMachineContainer<TileInvent
         return inventorySlots.subList(firstSlotCraftingGrid, endSlotCraftingGrid);
     }
 
+    public Slot getCraftingResultSlot() {
+        return getSlot(slotCraftResult);
+    }
+
     public List<Slot> getInputSlots() {
         return inventorySlots.subList(firstSlotInput, endSlotInput);
     }
