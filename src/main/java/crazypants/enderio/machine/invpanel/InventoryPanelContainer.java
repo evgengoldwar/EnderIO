@@ -46,7 +46,7 @@ public class InventoryPanelContainer extends AbstractMachineContainer<TileInvent
 
     /** Slots for items that go into the network, below the filter. */
     public static final int INPUT_SLOT_X = LEFT_X + 5;
-    public static final int INPUT_SLOT_Y = 84;
+    public static final int INPUT_SLOT_Y = 46;
     public static final int INPUT_COLUMNS = 2;
     public static final int INPUT_ROWS = 5;
     public static final int PANEL_WIDTH = 195;
@@ -55,8 +55,9 @@ public class InventoryPanelContainer extends AbstractMachineContainer<TileInvent
     public static final int CRAFTING_RESULT_X = PANEL_X + 122;
     public static final int PLAYER_INV_X = PANEL_X + 8;
 
-    public static final int FILTER_SLOT_X = LEFT_X + 14;
-    public static final int FILTER_SLOT_Y = 63;
+    // the buttons and the filter slot form a 2x2 grid aligned with the input slots
+    public static final int FILTER_SLOT_X = LEFT_X + 23;
+    public static final int FILTER_SLOT_Y = 24;
 
     // Slot positions of the default layout. The GUI moves the slots when it changes the number of item rows.
     public static final int DEFAULT_CRAFTING_TOP = 122;

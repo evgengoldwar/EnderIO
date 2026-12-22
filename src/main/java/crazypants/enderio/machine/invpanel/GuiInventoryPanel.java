@@ -66,7 +66,9 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> implem
     /** Left column: buttons, filter slot and stored recipes. */
     private static final int LEFT_X = InventoryPanelContainer.LEFT_X;
     private static final int LEFT_WIDTH = InventoryPanelContainer.LEFT_WIDTH;
-    private static final int LEFT_BUTTON_X = LEFT_X + 14;
+    /** The two columns of the 2x2 button grid, the same as the input slot columns. */
+    private static final int LEFT_BUTTON_X = InventoryPanelContainer.INPUT_SLOT_X;
+    private static final int LEFT_BUTTON_X2 = LEFT_BUTTON_X + 18;
     /** Stored recipes, two per row below the input slots. */
     private static final int RECIPE_X = InventoryPanelContainer.INPUT_SLOT_X;
     private static final int RECIPE_Y = InventoryPanelContainer.INPUT_SLOT_Y
@@ -181,7 +183,7 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> implem
             }
         };
 
-        btnSync = new ToggleButton(this, ID_SYNC, LEFT_BUTTON_X, 24, IconEIO.CROSS, IconEIO.TICK);
+        btnSync = new ToggleButton(this, ID_SYNC, LEFT_BUTTON_X2, 6, IconEIO.CROSS, IconEIO.TICK);
         btnSync.setToolTip(EnderIO.lang.localize("gui.inventorypanel.tooltip.sync"));
         btnSync.setSelectedToolTip(EnderIO.lang.localize("gui.enabled"));
         btnSync.setUnselectedToolTip(EnderIO.lang.localize("gui.disabled"));
@@ -190,7 +192,7 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> implem
             btnSync.enabled = false;
         }
 
-        btnExpand = new IconButton(this, ID_EXPAND, LEFT_BUTTON_X, 42, IconEIO.SINGLE_PLUS);
+        btnExpand = new IconButton(this, ID_EXPAND, LEFT_BUTTON_X, 24, IconEIO.SINGLE_PLUS);
         updateExpandButton();
 
         tfFilter = new TextFieldEnder(fr, SEARCH_X + 2, 6, SEARCH_WIDTH - 3, 10);
