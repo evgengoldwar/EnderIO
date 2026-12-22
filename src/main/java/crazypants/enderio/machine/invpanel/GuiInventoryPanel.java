@@ -333,7 +333,8 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
         inventoryTop = craftingTop + 54 + 14;
         ySize = FIXED_HEIGHT + rows * 18;
 
-        inventoryArea.setBounds(GRID_X, GRID_Y, GHOST_COLUMNS * 18, rows * 18);
+        // the whole grid including the gaps between the slots
+        inventoryArea.setBounds(GRID_X - 1, GRID_Y - 1, GHOST_COLUMNS * 18, rows * 18);
         btnRefill.setBounds(PANEL_X + 150, craftingTop + 16, 20, 20);
         // the tank is as tall as the header and the item grid together
         tankArea.setBounds(SIDE_X + 4, TANK_Y, 16, gridBottom - 2 - TANK_Y);
@@ -812,6 +813,12 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
         if (button == 0 && isOverScrollTrack(x - guiLeft, y - guiTop)) {
             draggingThumb = true;
             scrollToMouse(y - guiTop);
+            return;
+        }
+        if ((button == 0 || button == 1) && mc.thePlayer.inventory.getItemStack() != null
+                && inventoryArea.contains(x - guiLeft, y - guiTop)) {
+            // like an AE terminal: clicking anywhere on the item grid with an item puts it into the network
+            getContainer().requestInsertHeld(button == 1);
             return;
         }
         super.mouseClicked(x, y, button);
