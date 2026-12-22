@@ -54,9 +54,22 @@ public class CraftingHelper {
         return null;
     }
 
-    public void install() {}
+    public void install(GuiInventoryPanel gui) {}
 
     public void remove() {}
+
+    /**
+     * Checks if the items in the crafting grid fit this recipe, so it can be refilled without clearing the grid.
+     */
+    public boolean matchesGrid(List<Slot> craftingGrid) {
+        for (int idx = 0; idx < 9 && idx < craftingGrid.size(); idx++) {
+            ItemStack stack = craftingGrid.get(idx).getStack();
+            if (stack != null && (ingredients[idx] == null || !isStackCompatible(ingredients[idx], stack))) {
+                return false;
+            }
+        }
+        return true;
+    }
 
     public void refill(GuiInventoryPanel gui, int amount) {
         InventoryPanelContainer container = gui.getContainer();
@@ -191,8 +204,6 @@ public class CraftingHelper {
         }
         Candidate candidate = new Candidate(stack);
         InventoryPanelContainer container = gui.getContainer();
-        // items cleared from the crafting grid end up in the return area, so take them from there first
-        findCandidates(candidate, stack, container.getReturnAreaSlots());
         findCandidates(candidate, stack, container.getPlayerInventorySlots());
         findCandidates(candidate, stack, container.getPlayerHotbarSlots());
         // stackable ingredients are also taken from the network, so the grid can be filled to the maximum

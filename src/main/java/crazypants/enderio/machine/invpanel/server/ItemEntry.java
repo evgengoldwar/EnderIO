@@ -22,6 +22,15 @@ public class ItemEntry extends ItemEntryBase {
         slots.remove(slotKey);
     }
 
+    boolean isStoredIn(AbstractInventory inv) {
+        for (SlotKey slotKey : slots.values()) {
+            if (slotKey.inv == inv) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     int countItems(InventoryDatabaseServer db) {
         int count = 0;
         for (SlotKey slotKey : slots.values()) {

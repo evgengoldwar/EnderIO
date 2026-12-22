@@ -11,6 +11,7 @@ import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.entity.player.InventoryPlayer;
 import net.minecraft.inventory.Container;
+import net.minecraft.inventory.Slot;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.ResourceLocation;
@@ -49,34 +50,63 @@ import crazypants.enderio.tool.SmartTank;
 @SideOnly(Side.CLIENT)
 public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
 
-    private static final Rectangle inventoryArea = new Rectangle(24 + 107, 27, 108, 90);
-
-    private static final Rectangle btnRefill = new Rectangle(24 + 85, 32, 20, 20);
-
-    private static final Rectangle btnReturnArea = new Rectangle(24 + 6, 72, 5 * 18, 8);
+    private static final ResourceLocation CRAFTING_TABLE_TEXTURE = new ResourceLocation(
+            "textures/gui/container/crafting_table.png");
 
     private static final int ID_SORT = 9876;
     private static final int ID_CLEAR = 9877;
     private static final int ID_SYNC = 9878;
+    private static final int ID_EXPAND = 9879;
 
-    private static final int GHOST_COLUMNS = 6;
-    private static final int GHOST_ROWS = 5;
+    private static final int PANEL_X = InventoryPanelContainer.PANEL_X;
+    private static final int PANEL_WIDTH = InventoryPanelContainer.PANEL_WIDTH;
+    private static final int SIDE_X = PANEL_X + PANEL_WIDTH - 3;
+    private static final int SIDE_WIDTH = 27;
+    private static final int SIDE_BUTTON_X = PANEL_X + PANEL_WIDTH + 5;
+
+    private static final int GRID_X = PANEL_X + 8;
+    private static final int GRID_Y = 18;
+    private static final int GHOST_COLUMNS = 9;
+    private static final int MIN_ROWS = 2;
+    private static final int SMALL_ROWS = 5;
+    private static final int MAX_ROWS = 32;
+
+    /** Height of everything except the item rows. */
+    private static final int FIXED_HEIGHT = GRID_Y + 14 + 54 + 14 + 76 + 6;
+
+    private static final int TANK_Y = 84;
+
+    /** Bit in the stored sort mode that remembers if the GUI is expanded. */
+    private static final int EXPANDED_FLAG = 0x100;
 
     private final DatabaseView view;
 
     private final TextFieldEnder tfFilter;
     private final IconButton btnSort;
     private final ToggleButton btnSync;
+    private final IconButton btnExpand;
     private final GuiToolTip ttRefill;
-    private final VScrollbar scrollbar;
-    private final MultiIconButton btnClear;
+    private final LayoutScrollbar scrollbar;
+    private final ClearButton btnClear;
     private final GuiToolTip ttSetReceipe;
+
+    private final Rectangle inventoryArea = new Rectangle();
+    private final Rectangle btnRefill = new Rectangle();
+    private final Rectangle tankArea = new Rectangle();
+
+    private boolean expanded;
+    private boolean relayout;
+    private int rows = SMALL_ROWS;
+    private int craftingTop = InventoryPanelContainer.DEFAULT_CRAFTING_TOP;
+    private int inventoryTop = InventoryPanelContainer.DEFAULT_INVENTORY_TOP;
 
     private int scrollPos;
     private int ghostSlotTooltipStacksize;
 
+    private int pendingRefill;
+    private int pendingRefillTicks;
+
     private final String headerCrafting;
-    private final String headerReturn;
     private final String headerStorage;
     private final String headerInventory;
     private final String infoTextFilter;
@@ -91,12 +121,6 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
         redstoneButton.visible = false;
         configB.visible = false;
 
-        for (int y = 0; y < GHOST_ROWS; y++) {
-            for (int x = 0; x < GHOST_COLUMNS; x++) {
-                ghostSlots.add(new InvSlot(24 + 108 + x * 18, 28 + y * 18));
-            }
-        }
-
         for (int i = 0; i < TileInventoryPanel.MAX_STORED_CRAFTING_RECIPES; i++) {
             ghostSlots.add(new RecipeSlot(i, 7, 7 + i * 20));
         }
@@ -104,28 +128,16 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
         this.view = new DatabaseView();
 
         int sortMode = te.getGuiSortMode();
-        int sortOrderIdx = sortMode >> 1;
+        int sortOrderIdx = (sortMode >> 1) & 0x7F;
         SortOrder[] orders = SortOrder.values();
         if (sortOrderIdx >= 0 && sortOrderIdx < orders.length) {
             view.setSortOrder(orders[sortOrderIdx], (sortMode & 1) != 0);
         }
+        expanded = (sortMode & EXPANDED_FLAG) != 0;
 
         FontRenderer fr = Minecraft.getMinecraft().fontRenderer;
 
-        btnSync = new ToggleButton(this, ID_SYNC, 24 + 233, 46, IconEIO.CROSS, IconEIO.TICK);
-        btnSync.setToolTip(EnderIO.lang.localize("gui.inventorypanel.tooltip.sync"));
-        btnSync.setSelectedToolTip(EnderIO.lang.localize("gui.enabled"));
-        btnSync.setUnselectedToolTip(EnderIO.lang.localize("gui.disabled"));
-        btnSync.setSelected(getTileEntity().getGuiSync());
-        if (!Loader.isModLoaded("NotEnoughItems")) {
-            btnSync.enabled = false;
-        }
-
-        tfFilter = new TextFieldEnder(fr, 24 + 108, 11, 106, 10);
-        tfFilter.setEnableBackgroundDrawing(false);
-
-        setText(tfFilter, te.getGuiFilterString());
-        btnSort = new IconButton(this, ID_SORT, 24 + 233, 27, getSortOrderIcon()) {
+        btnSort = new IconButton(this, ID_SORT, SIDE_BUTTON_X, 6, getSortOrderIcon()) {
 
             @Override
             public boolean mousePressed(Minecraft mc, int x, int y) {
@@ -142,47 +154,35 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
             }
         };
 
-        scrollbar = new VScrollbar(this, 24 + 215, 27, 90);
-        btnClear = new MultiIconButton(
-                this,
-                ID_CLEAR,
-                24 + 65,
-                60,
-                EnderWidget.X_BUT,
-                EnderWidget.X_BUT_PRESSED,
-                EnderWidget.X_BUT_HOVER);
+        btnSync = new ToggleButton(this, ID_SYNC, SIDE_BUTTON_X, 24, IconEIO.CROSS, IconEIO.TICK);
+        btnSync.setToolTip(EnderIO.lang.localize("gui.inventorypanel.tooltip.sync"));
+        btnSync.setSelectedToolTip(EnderIO.lang.localize("gui.enabled"));
+        btnSync.setUnselectedToolTip(EnderIO.lang.localize("gui.disabled"));
+        btnSync.setSelected(getTileEntity().getGuiSync());
+        if (!Loader.isModLoaded("NotEnoughItems")) {
+            btnSync.enabled = false;
+        }
+
+        btnExpand = new IconButton(this, ID_EXPAND, SIDE_BUTTON_X, 42, IconEIO.SINGLE_PLUS);
+        updateExpandButton();
+
+        tfFilter = new TextFieldEnder(fr, PANEL_X + 82, 6, 104, 10);
+        tfFilter.setEnableBackgroundDrawing(false);
+        setText(tfFilter, te.getGuiFilterString());
+
+        scrollbar = new LayoutScrollbar(this, PANEL_X + 176, GRID_Y, SMALL_ROWS * 18);
+        btnClear = new ClearButton(this, ID_CLEAR, InventoryPanelContainer.CRAFTING_GRID_X - 13, craftingTop);
 
         textFields.add(tfFilter);
 
         headerCrafting = EnderIO.lang.localize("gui.inventorypanel.header.crafting");
-        headerReturn = EnderIO.lang.localize("gui.inventorypanel.header.return");
-        headerStorage = EnderIO.lang.localize("gui.inventorypanel.header.storage");
+        headerStorage = EnderIO.lang.localizeExact("tile.blockInventoryPanel.name");
         headerInventory = EnderIO.lang.localizeExact("container.inventory");
         infoTextFilter = EnderIO.lang.localize("gui.inventorypanel.info.filter");
         infoTextOffline = EnderIO.lang.localize("gui.inventorypanel.info.offline");
 
         ArrayList<String> list = new ArrayList<>();
 
-        SpecialTooltipHandler.addTooltipFromResources(list, "enderio.gui.inventorypanel.tooltip.return.line");
-        addToolTip(new GuiToolTip(btnReturnArea, list) {
-
-            @Override
-            public boolean shouldDraw() {
-                return super.shouldDraw() && !getTileEntity().isExtractionDisabled();
-            }
-        });
-
-        list.clear();
-        SpecialTooltipHandler.addTooltipFromResources(list, "enderio.gui.inventorypanel.tooltip.storage.line");
-        addToolTip(new GuiToolTip(btnReturnArea, list) {
-
-            @Override
-            public boolean shouldDraw() {
-                return super.shouldDraw() && getTileEntity().isExtractionDisabled();
-            }
-        });
-
-        list.clear();
         SpecialTooltipHandler.addTooltipFromResources(list, "enderio.gui.inventorypanel.tooltip.filterslot.line");
         addToolTip(
                 new GuiToolTip(
@@ -222,7 +222,7 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
         btnClear.setToolTip(list.toArray(new String[list.size()]));
 
         if (!Config.inventoryPanelFree) {
-            addToolTip(new GuiToolTip(new Rectangle(36, 133, 16, 47), "") {
+            addToolTip(new GuiToolTip(tankArea, "") {
 
                 @Override
                 protected void updateText() {
@@ -244,6 +244,9 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
         if (view.isSortOrderInverted()) {
             sortMode |= 1;
         }
+        if (expanded) {
+            sortMode |= EXPANDED_FLAG;
+        }
         getTileEntity().setGuiParameter(sortMode, tfFilter.getText(), btnSync.isSelected());
         super.onGuiClosed();
     }
@@ -253,10 +256,38 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
             this.craftingHelper.remove();
         }
         this.craftingHelper = craftingHelper;
+        pendingRefill = 0;
         ttRefill.setVisible(craftingHelper != null);
         ttSetReceipe.setVisible(craftingHelper == null);
         if (craftingHelper != null) {
-            craftingHelper.install();
+            craftingHelper.install(this);
+        }
+    }
+
+    /**
+     * Fills the crafting grid once the server has emptied it.
+     */
+    public void scheduleRefill(int amount) {
+        pendingRefill = amount;
+        pendingRefillTicks = 0;
+    }
+
+    @Override
+    public void updateScreen() {
+        super.updateScreen();
+        if (relayout) {
+            relayout = false;
+            initGui();
+        }
+        if (pendingRefill > 0) {
+            pendingRefillTicks++;
+            if (craftingHelper == null || pendingRefillTicks > 40) {
+                pendingRefill = 0;
+            } else if (pendingRefillTicks >= 2 && getContainer().isCraftingGridEmpty()) {
+                int amount = pendingRefill;
+                pendingRefill = 0;
+                craftingHelper.refill(this, amount);
+            }
         }
     }
 
@@ -265,59 +296,217 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
         if (recipe == null) {
             return;
         }
-        if (getContainer().clearCraftingGrid()) {
-            CraftingHelper helper = CraftingHelper.createFromRecipe(recipe);
-            setCraftingHelper(helper);
+        CraftingHelper helper = CraftingHelper.createFromRecipe(recipe);
+        setCraftingHelper(helper);
+        if (helper.matchesGrid(getContainer().getCraftingGridSlots())) {
             helper.refill(this, shift ? 64 : 1);
+        } else {
+            getContainer().requestClearCraftingGrid();
+            scheduleRefill(shift ? 64 : 1);
+        }
+    }
+
+    private void computeLayout() {
+        int maxRows = (height - FIXED_HEIGHT - 4) / 18;
+        if (expanded) {
+            rows = Math.min(MAX_ROWS, maxRows);
+        } else {
+            rows = Math.min(SMALL_ROWS, maxRows);
+        }
+        rows = Math.max(MIN_ROWS, rows);
+
+        int gridBottom = GRID_Y + rows * 18;
+        craftingTop = gridBottom + 14;
+        inventoryTop = craftingTop + 54 + 14;
+        ySize = FIXED_HEIGHT + rows * 18;
+
+        inventoryArea.setBounds(GRID_X, GRID_Y, GHOST_COLUMNS * 18, rows * 18);
+        btnRefill.setBounds(PANEL_X + 150, craftingTop + 16, 20, 20);
+        int tankHeight = Math.max(30, Math.min(gridBottom, ySize - 10) - TANK_Y - 2);
+        tankArea.setBounds(SIDE_BUTTON_X, TANK_Y + 1, 16, tankHeight);
+
+        getContainer().setLayout(craftingTop, inventoryTop);
+
+        // the item slots
+        List<GhostSlot> slots = getGhostSlots();
+        for (int i = slots.size() - 1; i >= 0; i--) {
+            if (slots.get(i) instanceof InvSlot) {
+                slots.remove(i);
+            }
+        }
+        for (int y = 0; y < rows; y++) {
+            for (int x = 0; x < GHOST_COLUMNS; x++) {
+                slots.add(new InvSlot(GRID_X + x * 18, GRID_Y + y * 18));
+            }
         }
     }
 
     @Override
     public void initGui() {
+        computeLayout();
         super.initGui();
         updateSortButton();
         btnSort.onGuiInit();
-        btnClear.onGuiInit();
         btnSync.onGuiInit();
+        btnExpand.onGuiInit();
+        btnClear.setPosition(InventoryPanelContainer.CRAFTING_GRID_X - 13, craftingTop);
+        btnClear.onGuiInit();
+        removeScrollbar(scrollbar);
+        scrollbar.setLayout(GRID_Y, rows * 18);
         addScrollbar(scrollbar);
-        ((InventoryPanelContainer) inventorySlots).createGhostSlots(getGhostSlots());
+        List<GhostSlot> slots = getGhostSlots();
+        for (int i = slots.size() - 1; i >= 0; i--) {
+            if (!(slots.get(i) instanceof InvSlot) && !(slots.get(i) instanceof RecipeSlot)) {
+                slots.remove(i);
+            }
+        }
+        getContainer().createGhostSlots(slots);
+        updateGhostSlots();
+        if (craftingHelper != null) {
+            // the crafting grid may have moved
+            craftingHelper.install(this);
+        }
     }
 
     @Override
     public void actionPerformed(GuiButton b) {
         super.actionPerformed(b);
         if (b.id == ID_CLEAR) {
-            if (getContainer().clearCraftingGrid()) {
-                setCraftingHelper(null);
-            }
+            getContainer().requestClearCraftingGrid();
+            setCraftingHelper(null);
         } else if (b.id == ID_SYNC) {
             if (Loader.isModLoaded("NotEnoughItems")) {
                 updateNEI(((ToggleButton) b).isSelected() ? tfFilter.getText() : "");
             }
+        } else if (b.id == ID_EXPAND) {
+            expanded = !expanded;
+            updateExpandButton();
+            // not right now, the button list is still in use by the mouse click handling
+            relayout = true;
         }
+    }
+
+    private void updateExpandButton() {
+        btnExpand.setIcon(expanded ? IconEIO.SINGLE_MINUS : IconEIO.SINGLE_PLUS);
+        btnExpand.setToolTip(
+                EnderIO.lang.localize(
+                        expanded ? "gui.inventorypanel.tooltip.collapse" : "gui.inventorypanel.tooltip.expand"));
+    }
+
+    // --- background drawing ---
+
+    private static final int COLOR_PANEL = 0xFFC6C6C6;
+    private static final int COLOR_LIGHT = 0xFFFFFFFF;
+    private static final int COLOR_SHADOW = 0xFF555555;
+    private static final int COLOR_BORDER = 0xFF000000;
+    private static final int COLOR_SLOT = 0xFF8B8B8B;
+    private static final int COLOR_SLOT_DARK = 0xFF373737;
+
+    private void drawPanel(int x, int y, int w, int h) {
+        drawRect(x + 1, y, x + w - 1, y + 1, COLOR_BORDER);
+        drawRect(x + 1, y + h - 1, x + w - 1, y + h, COLOR_BORDER);
+        drawRect(x, y + 1, x + 1, y + h - 1, COLOR_BORDER);
+        drawRect(x + w - 1, y + 1, x + w, y + h - 1, COLOR_BORDER);
+        drawRect(x + 1, y + 1, x + w - 1, y + h - 1, COLOR_PANEL);
+        drawRect(x + 1, y + 1, x + w - 2, y + 3, COLOR_LIGHT);
+        drawRect(x + 1, y + 1, x + 3, y + h - 2, COLOR_LIGHT);
+        drawRect(x + 3, y + h - 3, x + w - 1, y + h - 1, COLOR_SHADOW);
+        drawRect(x + w - 3, y + 3, x + w - 1, y + h - 1, COLOR_SHADOW);
+    }
+
+    /** Draws a sunken frame, x/y is the position of the content (like an item in a slot). */
+    private void drawSunken(int x, int y, int w, int h, int fill) {
+        drawRect(x - 1, y - 1, x + w, y, COLOR_SLOT_DARK);
+        drawRect(x - 1, y - 1, x, y + h, COLOR_SLOT_DARK);
+        drawRect(x, y + h, x + w + 1, y + h + 1, COLOR_LIGHT);
+        drawRect(x + w, y, x + w + 1, y + h + 1, COLOR_LIGHT);
+        drawRect(x, y, x + w, y + h, fill);
+    }
+
+    private void drawSlot(int x, int y) {
+        drawSunken(x, y, 16, 16, COLOR_SLOT);
     }
 
     @Override
     protected void drawGuiContainerBackgroundLayer(float par1, int mouseX, int mouseY) {
         GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
-        bindGuiTexture();
         int sx = guiLeft;
         int sy = guiTop;
+        TileInventoryPanel te = getTileEntity();
 
-        drawTexturedModalRect(sx + 24, sy, 0, 0, 232, ySize);
-        drawTexturedModalRect(sx + 24 + 232, sy, 232, 0, 24, 68);
+        // side column with buttons, filter and tank
+        int sideHeight = Math.max(tankArea.y + tankArea.height + 7, 66 + 22);
+        drawPanel(sx + SIDE_X, sy, SIDE_WIDTH, sideHeight);
+        // main panel
+        drawPanel(sx + PANEL_X, sy, PANEL_WIDTH, ySize);
+
+        // search field
+        drawSunken(sx + tfFilter.xPosition - sx - 2, sy + 5, 108, 11, 0xFF000000);
+
+        // item grid
+        for (int y = 0; y < rows; y++) {
+            for (int x = 0; x < GHOST_COLUMNS; x++) {
+                drawSlot(sx + GRID_X + x * 18, sy + GRID_Y + y * 18);
+            }
+        }
+
+        // crafting grid and result
+        InventoryPanelContainer c = getContainer();
+        for (Slot slot : c.getCraftingGridSlots()) {
+            drawSlot(sx + slot.xDisplayPosition, sy + slot.yDisplayPosition);
+        }
+        drawSunken(
+                sx + InventoryPanelContainer.CRAFTING_RESULT_X - 4,
+                sy + craftingTop + 18 - 4,
+                24,
+                24,
+                COLOR_SLOT);
+
+        // player inventory
+        for (Slot slot : c.getPlayerInventorySlots()) {
+            drawSlot(sx + slot.xDisplayPosition, sy + slot.yDisplayPosition);
+        }
+        for (Slot slot : c.getPlayerHotbarSlots()) {
+            drawSlot(sx + slot.xDisplayPosition, sy + slot.yDisplayPosition);
+        }
+
+        // filter slot
+        drawSlot(sx + InventoryPanelContainer.FILTER_SLOT_X, sy + InventoryPanelContainer.FILTER_SLOT_Y);
+
+        // fuel tank
+        SmartTank fuelTank = te.fuelTank;
+        if (!Config.inventoryPanelFree) {
+            drawSunken(sx + tankArea.x, sy + tankArea.y, tankArea.width, tankArea.height, COLOR_SLOT_DARK);
+            if (fuelTank.getFluidAmount() > 0) {
+                RenderUtil.renderGuiTank(
+                        fuelTank.getFluid(),
+                        fuelTank.getCapacity(),
+                        fuelTank.getFluidAmount(),
+                        sx + tankArea.x,
+                        sy + tankArea.y,
+                        zLevel,
+                        tankArea.width,
+                        tankArea.height);
+            }
+        }
+
+        // crafting arrow
+        GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+        mc.getTextureManager().bindTexture(CRAFTING_TABLE_TEXTURE);
+        drawTexturedModalRect(sx + PANEL_X + 94, sy + craftingTop + 19, 90, 35, 22, 15);
+
+        bindGuiTexture();
+        GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
 
         if (craftingHelper != null) {
             boolean hover = btnRefill.contains(mouseX - sx, mouseY - sy);
             int iconX = hover ? (isShiftKeyDown() ? 48 : 24) : 0;
             drawTexturedModalRect(sx + btnRefill.x - 2, sy + btnRefill.y - 2, iconX, 232, 24, 24);
-        } else if (getContainer().hasCraftingRecipe()) {
+        } else if (c.hasCraftingRecipe()) {
             boolean hover = btnRefill.contains(mouseX - sx, mouseY - sy);
             int iconX = hover ? 96 : 72;
             drawTexturedModalRect(sx + btnRefill.x - 2, sy + btnRefill.y - 2, iconX, 232, 24, 24);
         }
-
-        TileInventoryPanel te = getTileEntity();
 
         int y = sy;
         int numStoredRecipes = te.getStoredCraftingRecipes();
@@ -335,46 +524,24 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
             y += 26;
         }
 
-        if (numStoredRecipes < TileInventoryPanel.MAX_STORED_CRAFTING_RECIPES
-                && getContainer().hasNewCraftingRecipe()) {
+        if (numStoredRecipes < TileInventoryPanel.MAX_STORED_CRAFTING_RECIPES && c.hasNewCraftingRecipe()) {
             y += 2;
-            btnAddStoredRecipe.x = 13;
+            btnAddStoredRecipe.x = 9;
             btnAddStoredRecipe.y = y - sy;
             btnAddStoredRecipe.width = 12;
             btnAddStoredRecipe.height = 14;
             boolean hover = btnAddStoredRecipe.contains(mouseX - sx, mouseY - sy);
-            drawTexturedModalRect(sx + 13, y, 182, hover ? 241 : 225, 15, 14);
+            drawTexturedModalRect(sx + 9, y, 182, hover ? 241 : 225, 15, 14);
         } else {
             btnAddStoredRecipe.width = 0;
             btnAddStoredRecipe.height = 0;
         }
 
-        SmartTank fuelTank = te.fuelTank;
-        if (!Config.inventoryPanelFree) {
-            drawTexturedModalRect(sx + 35, sy + 132, 232, 163, 18, 49);
-            if (fuelTank.getFluidAmount() > 0) {
-                RenderUtil.renderGuiTank(
-                        fuelTank.getFluid(),
-                        fuelTank.getCapacity(),
-                        fuelTank.getFluidAmount(),
-                        sx + 24 + 12,
-                        sy + 132,
-                        zLevel,
-                        16,
-                        47);
-            }
-        }
-
         int headerColor = 0x404040;
-        int focusedColor = 0x648494;
         FontRenderer fr = getFontRenderer();
-        fr.drawString(headerCrafting, sx + 24 + 7, sy + 6, headerColor);
-        fr.drawString(
-                te.isExtractionDisabled() ? headerStorage : headerReturn,
-                sx + 24 + 7,
-                sy + 72,
-                btnReturnArea.contains(mouseX - sx, mouseY - sy) ? focusedColor : headerColor);
-        fr.drawString(headerInventory, sx + 24 + 38, sy + 120, headerColor);
+        fr.drawString(fr.trimStringToWidth(headerStorage, 72), sx + GRID_X, sy + 6, headerColor);
+        fr.drawString(headerCrafting, sx + GRID_X, sy + craftingTop - 11, headerColor);
+        fr.drawString(headerInventory, sx + GRID_X, sy + inventoryTop - 11, headerColor);
 
         super.drawGuiContainerBackgroundLayer(par1, mouseX, mouseY);
 
@@ -383,7 +550,7 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
         view.updateFilter(tfFilter.getText());
 
         boolean update = view.sortItems();
-        scrollbar.setScrollMax(Math.max(0, (view.getNumEntries() + GHOST_COLUMNS - 1) / GHOST_COLUMNS - GHOST_ROWS));
+        scrollbar.setScrollMax(Math.max(0, (view.getNumEntries() + GHOST_COLUMNS - 1) / GHOST_COLUMNS - rows));
         if (update || scrollPos != scrollbar.getScrollPos()) {
             updateGhostSlots();
         }
@@ -411,37 +578,55 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
         LayoutManager.searchField.setText(text);
     }
 
+    /**
+     * Formats an item count like AE2 does: small numbers are shown as they are, big numbers get a unit (K, M, G, T)
+     * so they never need more than 4 characters.
+     */
+    public static String formatCount(long count) {
+        if (count < 10000) {
+            return Long.toString(count);
+        }
+        final String[] units = { "K", "M", "G", "T", "P" };
+        int unit = -1;
+        double value = count;
+        while (value >= 1000 && unit < units.length - 1) {
+            value /= 1000;
+            unit++;
+        }
+        if (value < 10) {
+            // e.g. 1.5M, always round down so the shown number is never more than what is there
+            long tenths = (long) Math.floor(value * 10);
+            if (tenths % 10 == 0) {
+                return (tenths / 10) + units[unit];
+            }
+            return (tenths / 10) + "." + (tenths % 10) + units[unit];
+        }
+        return ((long) Math.floor(value)) + units[unit];
+    }
+
     @Override
     protected void drawFakeItemStack(int x, int y, ItemStack stack) {
         FontRenderer font = stack.getItem().getFontRenderer(stack);
         if (font == null) {
             font = fontRendererObj;
         }
-        String str = null;
-        if (stack.stackSize >= 1000) {
-            int value = stack.stackSize / 1000;
-            String unit = "k";
-            if (value >= 1000) {
-                value /= 1000;
-                unit = "m";
-            }
-            str = value + unit;
-        } else if (stack.stackSize > 1) {
-            str = Integer.toString(stack.stackSize);
-        }
         itemRender.renderItemAndEffectIntoGUI(font, mc.renderEngine, stack, x, y);
-        if (str != null) {
+        itemRender.renderItemOverlayIntoGUI(font, mc.renderEngine, stack, x, y, "");
+        if (stack.stackSize > 1) {
+            String str = formatCount(stack.stackSize);
+            float scale = font.getUnicodeFlag() ? 0.85f : 0.5f;
             GL11.glDisable(GL11.GL_LIGHTING);
             GL11.glDisable(GL11.GL_DEPTH_TEST);
             GL11.glDisable(GL11.GL_BLEND);
             GL11.glPushMatrix();
-            GL11.glTranslatef(x + 16, y + 16, 0);
-            font.drawStringWithShadow(str, 1 - font.getStringWidth(str), -8, 0xFFFFFF);
+            GL11.glTranslatef(x, y, 0);
+            GL11.glScalef(scale, scale, 1);
+            int size = (int) (16 / scale);
+            font.drawStringWithShadow(str, size - font.getStringWidth(str) - 1, size - 8, 0xFFFFFF);
             GL11.glPopMatrix();
             GL11.glEnable(GL11.GL_LIGHTING);
             GL11.glEnable(GL11.GL_DEPTH_TEST);
         }
-        itemRender.renderItemOverlayIntoGUI(font, mc.renderEngine, stack, x, y, "");
     }
 
     @Override
@@ -524,26 +709,29 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
 
         int index = scrollPos * GHOST_COLUMNS;
         int count = view.getNumEntries();
-        for (int i = 0; i < GHOST_ROWS * GHOST_COLUMNS; i++, index++) {
-            InvSlot slot = (InvSlot) ghostSlots.get(i);
-            if (index < count) {
-                slot.entry = view.getItemEntry(index);
-                slot.stack = slot.entry.makeItemStack();
-            } else {
-                slot.entry = null;
-                slot.stack = null;
+        for (GhostSlot ghostSlot : getGhostSlots()) {
+            if (ghostSlot instanceof InvSlot) {
+                InvSlot slot = (InvSlot) ghostSlot;
+                if (index < count) {
+                    slot.entry = view.getItemEntry(index);
+                    slot.stack = slot.entry.makeItemStack();
+                } else {
+                    slot.entry = null;
+                    slot.stack = null;
+                }
+                index++;
             }
         }
     }
 
     @Override
     public int getXSize() {
-        return 280;
+        return SIDE_X + SIDE_WIDTH;
     }
 
     @Override
     public int getYSize() {
-        return 212;
+        return FIXED_HEIGHT + SMALL_ROWS * 18;
     }
 
     @Override
@@ -573,12 +761,6 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
                     te.addStoredCraftingRecipe(recipe);
                 }
             }
-        }
-
-        if (btnReturnArea.contains(x, y)) {
-            TileInventoryPanel te = getTileEntity();
-            playClickSound();
-            te.setExtractionDisabled(!te.isExtractionDisabled());
         }
     }
 
@@ -620,6 +802,12 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
         if (slot instanceof InvSlot) {
             InvSlot invSlot = (InvSlot) slot;
             InventoryDatabaseClient db = getDatabase();
+            ItemStack held = mc.thePlayer.inventory.getItemStack();
+            if (held != null && (button == 0 || button == 1)) {
+                // like an AE terminal: clicking with an item puts it into the network
+                getContainer().requestInsertHeld(button == 1);
+                return;
+            }
             if (invSlot.entry != null && invSlot.stack != null && db != null) {
                 int targetSlot;
                 int count = Math.min(invSlot.stack.stackSize, invSlot.stack.getMaxStackSize());
@@ -659,6 +847,38 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
                 } else if (button == 1) {
                     getTileEntity().removeStoredCraftingRecipe(recipeSlot.index);
                 }
+            }
+        }
+    }
+
+    static class LayoutScrollbar extends VScrollbar {
+
+        LayoutScrollbar(GuiInventoryPanel gui, int x, int y, int height) {
+            super(gui, x, y, height);
+        }
+
+        void setLayout(int y, int height) {
+            this.yOrigin = y;
+            this.height = height;
+            setScrollPos(getScrollPos());
+        }
+    }
+
+    static class ClearButton extends MultiIconButton {
+
+        ClearButton(GuiInventoryPanel gui, int id, int x, int y) {
+            super(gui, id, x, y, EnderWidget.X_BUT, EnderWidget.X_BUT_PRESSED, EnderWidget.X_BUT_HOVER);
+        }
+
+        void setPosition(int x, int y) {
+            if (x == xOrigin && y == yOrigin) {
+                return;
+            }
+            xOrigin = x;
+            yOrigin = y;
+            if (toolTipText != null) {
+                // the tooltip area is fixed when it is created
+                setToolTip(new GuiToolTip(getBounds(), toolTipText));
             }
         }
     }

@@ -61,6 +61,11 @@ public class BlockInventoryPanel extends AbstractMachineBlock<TileInventoryPanel
                 PacketUpdateExtractionDisabled.class,
                 PacketHandler.nextID(),
                 Side.CLIENT);
+        PacketHandler.INSTANCE.registerMessage(
+                PacketInventoryPanelAction.class,
+                PacketInventoryPanelAction.class,
+                PacketHandler.nextID(),
+                Side.SERVER);
 
         BlockInventoryPanel panel = new BlockInventoryPanel();
         panel.init();

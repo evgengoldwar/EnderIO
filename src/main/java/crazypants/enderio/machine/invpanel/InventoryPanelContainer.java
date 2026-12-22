@@ -2,7 +2,6 @@ package crazypants.enderio.machine.invpanel;
 
 import java.awt.Point;
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -39,26 +38,33 @@ import crazypants.enderio.network.PacketHandler;
 
 public class InventoryPanelContainer extends AbstractMachineContainer<TileInventoryPanel> implements ChangeLog {
 
-    public static final int CRAFTING_GRID_X = 24 + 7;
-    public static final int CRAFTING_GRID_Y = 16;
+    /** Left edge of the main panel. The area left of it holds the tabs of the stored recipes. */
+    public static final int PANEL_X = 24;
+    public static final int PANEL_WIDTH = 195;
 
-    public static final int RETURN_INV_X = 24 + 7;
-    public static final int RETURN_INV_Y = 82;
+    public static final int CRAFTING_GRID_X = PANEL_X + 30;
+    public static final int CRAFTING_RESULT_X = PANEL_X + 122;
+    public static final int PLAYER_INV_X = PANEL_X + 8;
 
-    public static final int FILTER_SLOT_X = 24 + 233;
-    public static final int FILTER_SLOT_Y = 7;
+    public static final int FILTER_SLOT_X = PANEL_X + PANEL_WIDTH + 5;
+    public static final int FILTER_SLOT_Y = 63;
+
+    // Slot positions of the default layout. The GUI moves the slots when it changes the number of item rows.
+    public static final int DEFAULT_CRAFTING_TOP = 122;
+    public static final int DEFAULT_INVENTORY_TOP = 190;
+
+    public static final int ACTION_INSERT_HELD = 0;
+    public static final int ACTION_INSERT_HELD_ONE = 1;
+    public static final int ACTION_CLEAR_GRID = 2;
 
     private final HashSet<ItemEntry> changedItems;
 
     private Slot slotFilter;
 
     private int slotCraftResult;
-    private int firstSlotReturn;
-    private int endSlotReturn;
     private int firstSlotCraftingGrid;
     private int endSlotCraftingGrid;
 
-    private boolean updateReturnAreaSlots;
     private boolean storedRecipeExists;
 
     public InventoryPanelContainer(InventoryPlayer playerInv, TileInventoryPanel te) {
@@ -81,19 +87,28 @@ public class InventoryPanelContainer extends AbstractMachineContainer<TileInvent
                         getInv(),
                         getInv(),
                         TileInventoryPanel.SLOT_CRAFTING_RESULT,
-                        CRAFTING_GRID_X + 59,
-                        CRAFTING_GRID_Y + 18) {
+                        CRAFTING_RESULT_X,
+                        DEFAULT_CRAFTING_TOP + 18) {
 
                     @Override
                     public void onPickupFromSlot(EntityPlayer player, ItemStack p_82870_2_) {
                         FMLCommonHandler.instance().firePlayerCraftingEvent(player, p_82870_2_, getInv());
+                        boolean server = !player.worldObj.isRemote;
                         for (int i = TileInventoryPanel.SLOT_CRAFTING_START; i
                                 < TileInventoryPanel.SLOT_CRAFTING_RESULT; i++) {
                             ItemStack itemstack = getInv().getStackInSlot(i);
                             if (itemstack == null) continue;
 
+                            ItemStack consumed = itemstack.copy();
+                            consumed.stackSize = 1;
                             getInv().decrStackSize(i, 1);
-                            if (!itemstack.getItem().hasContainerItem(itemstack)) continue;
+                            if (!itemstack.getItem().hasContainerItem(itemstack)) {
+                                if (server) {
+                                    // like an AE crafting terminal: take the ingredient from the network if possible
+                                    refillFromNetwork(i, consumed);
+                                }
+                                continue;
+                            }
 
                             ItemStack containerIS = itemstack.getItem().getContainerItem(itemstack);
                             if (containerIS == null) {
@@ -114,13 +129,16 @@ public class InventoryPanelContainer extends AbstractMachineContainer<TileInvent
                                 getInv().setInventorySlotContents(i, containerIS);
                                 continue;
                             }
-                            if (insertIntoReturnArea(containerIS)) continue;
+                            if (server && insertIntoNetwork(containerIS)) continue;
                             if (player.inventory.addItemStackToInventory(containerIS)) continue;
                             if (getInv().getStackInSlot(i) == null) {
                                 getInv().setInventorySlotContents(i, containerIS);
                             } else {
                                 player.dropPlayerItemWithRandomChoice(containerIS, false);
                             }
+                        }
+                        if (server) {
+                            sendChangeLog();
                         }
                     }
 
@@ -137,7 +155,8 @@ public class InventoryPanelContainer extends AbstractMachineContainer<TileInvent
         firstSlotCraftingGrid = inventorySlots.size();
         for (int y = 0, i = TileInventoryPanel.SLOT_CRAFTING_START; y < 3; y++) {
             for (int x = 0; x < 3; x++, i++) {
-                addSlotToContainer(new Slot(getInv(), i, CRAFTING_GRID_X + x * 18, CRAFTING_GRID_Y + y * 18));
+                addSlotToContainer(
+                        new Slot(getInv(), i, CRAFTING_GRID_X + x * 18, DEFAULT_CRAFTING_TOP + y * 18));
             }
         }
         endSlotCraftingGrid = inventorySlots.size();
@@ -150,48 +169,208 @@ public class InventoryPanelContainer extends AbstractMachineContainer<TileInvent
                         return 1;
                     }
                 });
-
-        firstSlotReturn = inventorySlots.size();
-        for (int y = 0, i = TileInventoryPanel.SLOT_RETURN_START; y < 2; y++) {
-            for (int x = 0; x < 5; x++, i++) {
-                addSlotToContainer(new Slot(getInv(), i, RETURN_INV_X + x * 18, RETURN_INV_Y + y * 18));
-            }
-        }
-        endSlotReturn = inventorySlots.size();
     }
 
     /**
-     * Inserts the stack into the return area of the inventory panel.
+     * Moves the slots to their place in the current GUI layout. Only used on the client.
+     */
+    public void setLayout(int craftingTop, int inventoryTop) {
+        Slot result = getSlot(slotCraftResult);
+        result.xDisplayPosition = CRAFTING_RESULT_X;
+        result.yDisplayPosition = craftingTop + 18;
+        for (int i = firstSlotCraftingGrid; i < endSlotCraftingGrid; i++) {
+            Slot slot = getSlot(i);
+            int idx = i - firstSlotCraftingGrid;
+            slot.xDisplayPosition = CRAFTING_GRID_X + (idx % 3) * 18;
+            slot.yDisplayPosition = craftingTop + (idx / 3) * 18;
+        }
+        for (int i = startPlayerSlot; i < endPlayerSlot; i++) {
+            Slot slot = getSlot(i);
+            int idx = i - startPlayerSlot;
+            slot.xDisplayPosition = PLAYER_INV_X + (idx % 9) * 18;
+            slot.yDisplayPosition = inventoryTop + (idx / 9) * 18;
+        }
+        for (int i = startHotBarSlot; i < endHotBarSlot; i++) {
+            Slot slot = getSlot(i);
+            slot.xDisplayPosition = PLAYER_INV_X + (i - startHotBarSlot) * 18;
+            slot.yDisplayPosition = inventoryTop + 58;
+        }
+    }
+
+    /**
+     * Inserts the stack into the network. Server only.
      *
      * @return true if the whole stack was inserted
      */
-    private boolean insertIntoReturnArea(ItemStack stack) {
-        IInventory inv = getInv();
-        int end = TileInventoryPanel.SLOT_RETURN_START + 10;
-        int limit = Math.min(stack.getMaxStackSize(), inv.getInventoryStackLimit());
-        for (int i = TileInventoryPanel.SLOT_RETURN_START; i < end && stack.stackSize > 0; i++) {
-            ItemStack target = inv.getStackInSlot(i);
-            if (target != null && target.stackSize < limit && ItemUtil.areStackMergable(target, stack)) {
-                int toMove = Math.min(stack.stackSize, limit - target.stackSize);
-                ItemStack merged = target.copy();
-                merged.stackSize += toMove;
-                inv.setInventorySlotContents(i, merged);
-                stack.stackSize -= toMove;
+    private boolean insertIntoNetwork(ItemStack stack) {
+        if (stack == null || stack.stackSize <= 0) {
+            return true;
+        }
+        TileInventoryPanel te = getInventoryPanel();
+        InventoryDatabaseServer db = te.getDatabaseServer();
+        if (db != null && db.insertItems(stack, te) > 0) {
+            sendChangeLog();
+        }
+        return stack.stackSize <= 0;
+    }
+
+    /**
+     * Puts one item that was used for crafting back into the crafting grid, taking it from the network. Server only.
+     */
+    private void refillFromNetwork(int slot, ItemStack consumed) {
+        if (!consumed.isStackable()) {
+            return;
+        }
+        ItemStack current = getInv().getStackInSlot(slot);
+        if (current != null && !ItemUtil.areStackMergable(current, consumed)) {
+            return;
+        }
+        TileInventoryPanel te = getInventoryPanel();
+        InventoryDatabaseServer db = te.getDatabaseServer();
+        if (db == null || !db.isOperational()) {
+            return;
+        }
+        ItemEntry entry = db.lookupItem(consumed, null, false);
+        if (entry == null || db.extractItems(entry, 1, te) <= 0) {
+            return;
+        }
+        ItemStack refilled;
+        if (current == null) {
+            refilled = consumed.copy();
+        } else {
+            refilled = current.copy();
+            refilled.stackSize++;
+        }
+        getInv().setInventorySlotContents(slot, refilled);
+    }
+
+    /**
+     * Inserts the item held by the player into the network. Server only.
+     */
+    public void executeInsertHeld(EntityPlayerMP player, boolean single) {
+        ItemStack held = player.inventory.getItemStack();
+        if (held == null || held.stackSize <= 0) {
+            return;
+        }
+        ItemStack toInsert = held.copy();
+        if (single) {
+            toInsert.stackSize = 1;
+        }
+        int count = toInsert.stackSize;
+        insertIntoNetwork(toInsert);
+        int inserted = count - toInsert.stackSize;
+        if (inserted > 0) {
+            held.stackSize -= inserted;
+            if (held.stackSize <= 0) {
+                player.inventory.setItemStack(null);
+            }
+            player.updateHeldItem();
+        }
+    }
+
+    /**
+     * Moves the content of the crafting grid into the network, or into the player inventory if the network is full.
+     * Server only.
+     */
+    public void executeClearCraftingGrid() {
+        for (Slot slot : getCraftingGridSlots()) {
+            if (slot.getHasStack()) {
+                ItemStack stack = slot.getStack().copy();
+                insertIntoNetwork(stack);
+                if (stack.stackSize > 0) {
+                    mergeItemStack(stack, startPlayerSlot, endHotBarSlot, false);
+                }
+                slot.putStack(stack.stackSize > 0 ? stack : null);
             }
         }
-        for (int i = TileInventoryPanel.SLOT_RETURN_START; i < end && stack.stackSize > 0; i++) {
-            if (inv.getStackInSlot(i) == null) {
-                ItemStack toPlace = stack.copy();
-                toPlace.stackSize = Math.min(stack.stackSize, limit);
-                inv.setInventorySlotContents(i, toPlace);
-                stack.stackSize -= toPlace.stackSize;
+    }
+
+    public boolean isCraftingGridEmpty() {
+        for (Slot slot : getCraftingGridSlots()) {
+            if (slot.getHasStack()) {
+                return false;
             }
         }
-        if (stack.stackSize < 0) {
-            stack.stackSize = 0;
+        return true;
+    }
+
+    /**
+     * Asks the server to move the content of the crafting grid into the network. Client only.
+     */
+    public void requestClearCraftingGrid() {
+        if (!isCraftingGridEmpty()) {
+            PacketHandler.INSTANCE.sendToServer(new PacketInventoryPanelAction(ACTION_CLEAR_GRID));
         }
-        updateReturnAreaSlots = true;
-        return stack.stackSize == 0;
+    }
+
+    /**
+     * Asks the server to insert the item held by the player into the network. Client only.
+     */
+    public void requestInsertHeld(boolean single) {
+        PacketHandler.INSTANCE.sendToServer(
+                new PacketInventoryPanelAction(single ? ACTION_INSERT_HELD_ONE : ACTION_INSERT_HELD));
+    }
+
+    @Override
+    public ItemStack slotClick(int slotId, int button, int mode, EntityPlayer player) {
+        if (mode == 1 && slotId == slotCraftResult) {
+            return shiftCraft(player);
+        }
+        return super.slotClick(slotId, button, mode, player);
+    }
+
+    /**
+     * Shift-click on the crafting result: crafts up to one stack of the result, refilling the grid from the network.
+     * Vanilla would do this recursively, which could get very deep with the network refilling the grid.
+     */
+    private ItemStack shiftCraft(EntityPlayer player) {
+        Slot slot = getSlot(slotCraftResult);
+        ItemStack first = slot.getStack();
+        if (first == null || !slot.canTakeStack(player)) {
+            return null;
+        }
+        first = first.copy();
+        int limit = Math.max(1, first.getMaxStackSize());
+        int crafted = 0;
+        ItemStack result = null;
+        while (crafted < limit) {
+            ItemStack current = slot.getStack();
+            if (current == null || !current.isItemEqual(first) || !ItemStack.areItemStackTagsEqual(current, first)) {
+                break;
+            }
+            ItemStack moved = transferStackInSlot(player, slotCraftResult);
+            if (moved == null) {
+                break;
+            }
+            result = moved;
+            crafted += moved.stackSize;
+        }
+        return result;
+    }
+
+    @Override
+    public ItemStack transferStackInSlot(EntityPlayer player, int slotIndex) {
+        boolean fromPlayer = slotIndex >= startPlayerSlot && slotIndex < endHotBarSlot;
+        boolean fromGrid = slotIndex >= firstSlotCraftingGrid && slotIndex < endSlotCraftingGrid;
+        if (!fromPlayer && !fromGrid) {
+            return super.transferStackInSlot(player, slotIndex);
+        }
+        Slot slot = getSlot(slotIndex);
+        if (slot == null || !slot.getHasStack() || player.worldObj.isRemote) {
+            // the network is only known on the server, the client gets the result from it
+            return null;
+        }
+        ItemStack stack = slot.getStack().copy();
+        ItemStack original = stack.copy();
+        insertIntoNetwork(stack);
+        if (fromGrid && stack.stackSize > 0) {
+            mergeItemStack(stack, startPlayerSlot, endHotBarSlot, false);
+        }
+        if (stack.stackSize == original.stackSize) {
+            return null;
+        }
+        slot.putStack(stack.stackSize > 0 ? stack : null);
+        return original;
     }
 
     public void createGhostSlots(List<GhostSlot> slots) {
@@ -200,7 +379,7 @@ public class InventoryPanelContainer extends AbstractMachineContainer<TileInvent
 
     @Override
     public Point getPlayerInventoryOffset() {
-        return new Point(24 + 39, 130);
+        return new Point(PLAYER_INV_X, DEFAULT_INVENTORY_TOP);
     }
 
     @Override
@@ -222,10 +401,6 @@ public class InventoryPanelContainer extends AbstractMachineContainer<TileInvent
 
     public List<Slot> getCraftingGridSlots() {
         return inventorySlots.subList(firstSlotCraftingGrid, endSlotCraftingGrid);
-    }
-
-    public List<Slot> getReturnAreaSlots() {
-        return inventorySlots.subList(firstSlotReturn, endSlotReturn);
     }
 
     public List<Slot> getPlayerInventorySlots() {
@@ -315,19 +490,6 @@ public class InventoryPanelContainer extends AbstractMachineContainer<TileInvent
         return !(slot instanceof SlotCrafting) && super.func_94530_a(par1, slot);
     }
 
-    public boolean clearCraftingGrid() {
-        boolean cleared = true;
-        for (Slot slot : getCraftingGridSlots()) {
-            if (slot.getHasStack()) {
-                moveItemsToReturnArea(slot.slotNumber);
-                if (slot.getHasStack()) {
-                    cleared = false;
-                }
-            }
-        }
-        return cleared;
-    }
-
     public boolean hasCraftingRecipe() {
         return getSlot(slotCraftResult).getHasStack();
     }
@@ -338,52 +500,10 @@ public class InventoryPanelContainer extends AbstractMachineContainer<TileInvent
 
     @Override
     protected List<SlotRange> getTargetSlotsForTransfer(int slotIndex, Slot slot) {
-        if ((slotIndex == slotCraftResult) || (slotIndex >= firstSlotReturn && slotIndex < endSlotReturn)) {
+        if (slotIndex == slotCraftResult) {
             return Collections.singletonList(getPlayerInventorySlotRange(true));
         }
-        if (slotIndex >= firstSlotCraftingGrid && slotIndex < endSlotCraftingGrid) {
-            ArrayList<SlotRange> res = new ArrayList<>();
-            res.add(new SlotRange(firstSlotReturn, endSlotReturn, false));
-            res.add(getPlayerInventorySlotRange(false));
-            return res;
-        }
-        if (slotIndex >= startPlayerSlot) {
-            return Collections.singletonList(new SlotRange(firstSlotReturn, endSlotReturn, false));
-        }
         return Collections.emptyList();
-    }
-
-    @Override
-    protected boolean mergeItemStack(ItemStack par1ItemStack, int fromIndex, int toIndex, boolean reversOrder) {
-        if (!super.mergeItemStack(par1ItemStack, fromIndex, toIndex, reversOrder)) {
-            return false;
-        }
-        if (fromIndex < endSlotReturn && toIndex > firstSlotReturn) {
-            updateReturnAreaSlots = true;
-        }
-        return true;
-    }
-
-    @Override
-    public void detectAndSendChanges() {
-        if (updateReturnAreaSlots) {
-            updateReturnAreaSlots = false;
-            sendReturnAreaSlots();
-        }
-        super.detectAndSendChanges();
-    }
-
-    private void sendReturnAreaSlots() {
-        for (int slotIdx = firstSlotReturn; slotIdx < endSlotReturn; slotIdx++) {
-            ItemStack stack = ((Slot) inventorySlots.get(slotIdx)).getStack();
-            if (stack != null) {
-                stack = stack.copy();
-            }
-            inventoryItemStacks.set(slotIdx, stack);
-            for (Object crafter : this.crafters) {
-                ((ICrafting) crafter).sendSlotContents(this, slotIdx, stack);
-            }
-        }
     }
 
     @Override
@@ -487,10 +607,6 @@ public class InventoryPanelContainer extends AbstractMachineContainer<TileInvent
                 }
             }
         }
-    }
-
-    public boolean moveItemsToReturnArea(int fromSlot) {
-        return moveItems(fromSlot, firstSlotReturn, endSlotReturn, Short.MAX_VALUE);
     }
 
     public boolean moveItems(int fromSlot, int toSlotStart, int toSlotEnd, int amount) {

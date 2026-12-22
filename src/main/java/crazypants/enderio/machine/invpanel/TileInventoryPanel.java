@@ -187,8 +187,9 @@ public class TileInventoryPanel extends AbstractMachineEntity implements IFluidH
 
         if (icn != null) {
             dbServer = icn.getDatabase();
-            dbServer.sendChangeLogs();
             refuelPower(dbServer);
+            flushReturnArea();
+            dbServer.sendChangeLogs();
 
             if (active != dbServer.isOperational()) {
                 active = dbServer.isOperational();
@@ -200,6 +201,25 @@ public class TileInventoryPanel extends AbstractMachineEntity implements IFluidH
             }
             dbServer = null;
             active = false;
+        }
+    }
+
+    /**
+     * Older versions had a return area in the GUI. Items that are still in it are moved into the network.
+     */
+    private void flushReturnArea() {
+        if (!dbServer.isOperational()) {
+            return;
+        }
+        for (int slot = SLOT_RETURN_START; slot < SLOT_RETURN_START + 10; slot++) {
+            ItemStack stack = inventory[slot];
+            if (stack != null) {
+                stack = stack.copy();
+                if (dbServer.insertItems(stack, this) > 0) {
+                    inventory[slot] = stack.stackSize > 0 ? stack : null;
+                    markDirty();
+                }
+            }
         }
     }
 

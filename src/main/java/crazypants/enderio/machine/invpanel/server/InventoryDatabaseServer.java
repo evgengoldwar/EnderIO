@@ -11,11 +11,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import net.minecraft.inventory.ISidedInventory;
+import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.CompressedStreamTools;
 import net.minecraft.nbt.NBTTagCompound;
 
 import com.enderio.core.common.network.CompressedDataInput;
 import com.enderio.core.common.network.CompressedDataOutput;
+import com.enderio.core.common.util.ItemUtil;
 
 import crazypants.enderio.conduit.item.ItemConduitNetwork;
 import crazypants.enderio.conduit.item.NetworkedInventory;
@@ -24,6 +27,7 @@ import crazypants.enderio.machine.invpanel.InventoryDatabase;
 import crazypants.enderio.machine.invpanel.PacketDatabaseReset;
 import crazypants.enderio.machine.invpanel.TileInventoryPanel;
 import crazypants.enderio.network.PacketHandler;
+import crazypants.util.ForgeDirections;
 
 public class InventoryDatabaseServer extends InventoryDatabase<ItemEntry> {
 
@@ -35,6 +39,7 @@ public class InventoryDatabaseServer extends InventoryDatabase<ItemEntry> {
     private int networkChangeCount;
 
     private AbstractInventory[] inventories;
+    private final ArrayList<NetworkedInventory> sources = new ArrayList<>();
     private final IdentityHashMap<NetworkedInventory, AbstractInventory> inventoryMap = new IdentityHashMap<>();
     private final LinkedHashSet<AbstractInventory> dirtyInventories = new LinkedHashSet<>();
     private int currentInventory;
@@ -184,7 +189,11 @@ public class InventoryDatabaseServer extends InventoryDatabase<ItemEntry> {
         networkChangeCount = network.getChangeCount();
 
         inventoryMap.clear();
+        this.sources.clear();
         List<NetworkedInventory> sources = network.getInventoryPanelSources();
+        if (sources != null) {
+            this.sources.addAll(sources);
+        }
         if (sources == null || sources.isEmpty()) {
             this.inventories = null;
         } else {
@@ -235,6 +244,77 @@ public class InventoryDatabaseServer extends InventoryDatabase<ItemEntry> {
             return extracted;
         }
         return 0;
+    }
+
+    /**
+     * Inserts items into the inventories of the network. Inventories which already hold the item are filled first.
+     * Like extracting, inserting costs power.
+     *
+     * @param stack the items to insert, its stack size is reduced by the number of inserted items
+     * @return the number of inserted items
+     */
+    public int insertItems(ItemStack stack, TileInventoryPanel te) {
+        if (stack == null || stack.stackSize <= 0 || inventories == null) {
+            return 0;
+        }
+        float availablePower = power + te.getAvailablePower();
+        availablePower -= Config.inventoryPanelExtractCostPerOperation;
+        if (availablePower <= 0) {
+            return 0;
+        }
+        int count = stack.stackSize;
+        if (Config.inventoryPanelExtractCostPerOperation > 0) {
+            long maxCount = Math.round(Math.floor(availablePower / Config.inventoryPanelExtractCostPerOperation));
+            count = (int) Math.min(maxCount, count);
+        }
+        if (count <= 0) {
+            return 0;
+        }
+
+        ItemEntry entry = lookupItem(stack, null, false);
+        int inserted = 0;
+        // first pass: inventories that already hold this item, second pass: all other inventories
+        for (int pass = 0; pass < 2 && inserted < count; pass++) {
+            for (int i = 0; i < inventories.length && i < sources.size() && inserted < count; i++) {
+                AbstractInventory inv = inventories[i];
+                boolean holdsItem = entry != null && entry.isStoredIn(inv);
+                if (holdsItem != (pass == 0)) {
+                    continue;
+                }
+                NetworkedInventory ni = sources.get(i);
+                ISidedInventory target = ni.getInventoryRecheck();
+                if (target == null) {
+                    continue;
+                }
+                int insertedHere = 0;
+                int amount;
+                do {
+                    // doInsertItem() fills at most one empty slot per call
+                    ItemStack toInsert = stack.copy();
+                    toInsert.stackSize = count - inserted;
+                    amount = ItemUtil
+                            .doInsertItem(target, toInsert, ForgeDirections.DIRECTIONS[ni.getInventorySide()]);
+                    inserted += amount;
+                    insertedHere += amount;
+                } while (amount > 0 && inserted < count);
+                if (insertedHere > 0) {
+                    // update the database right away, so the items can be used immediately
+                    int slots = inv.scanInventory(this);
+                    power -= slots * Config.inventoryPanelScanCostPerSlot;
+                    if (entry == null) {
+                        entry = lookupItem(stack, null, false);
+                    }
+                }
+            }
+        }
+
+        if (inserted > 0) {
+            stack.stackSize -= inserted;
+            power -= Config.inventoryPanelExtractCostPerOperation
+                    + inserted * Config.inventoryPanelExtractCostPerOperation;
+            te.refuelPower(this);
+        }
+        return inserted;
     }
 
     private void scanNextInventory() {

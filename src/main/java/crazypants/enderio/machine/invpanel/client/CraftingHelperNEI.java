@@ -3,17 +3,17 @@ package crazypants.enderio.machine.invpanel.client;
 import java.util.ArrayList;
 import java.util.List;
 
+import net.minecraft.inventory.Slot;
 import net.minecraft.item.ItemStack;
 
 import codechicken.nei.LayoutManager;
+import codechicken.nei.OffsetPositioner;
 import codechicken.nei.PositionedStack;
 import codechicken.nei.api.DefaultOverlayRenderer;
-import codechicken.nei.api.IRecipeOverlayRenderer;
 import cpw.mods.fml.common.Optional;
+import crazypants.enderio.machine.invpanel.GuiInventoryPanel;
 
 public class CraftingHelperNEI extends CraftingHelper {
-
-    public Object overlayRenderer;
 
     public CraftingHelperNEI(ItemStack[][] ingredients) {
         super(ingredients);
@@ -21,28 +21,19 @@ public class CraftingHelperNEI extends CraftingHelper {
 
     @Override
     @Optional.Method(modid = "NotEnoughItems")
-    public void install() {
-        super.install();
-        if (overlayRenderer != null) {
-            LayoutManager.overlayRenderer = (IRecipeOverlayRenderer) overlayRenderer;
-        } else {
-            List<PositionedStack> list = new ArrayList<>();
-            for (int y = 0; y < 3; y++) {
-                for (int x = 0; x < 3; x++) {
-                    ItemStack[] ingredient = ingredients[y * 3 + x];
-                    if (ingredient != null) {
-                        list.add(
-                                new PositionedStack(
-                                        ingredient,
-                                        InventoryPanelNEIOverlayHandler.NEI_OFFSET_X + x * 18,
-                                        InventoryPanelNEIOverlayHandler.NEI_OFFSET_Y + y * 18));
-                    }
-                }
+    public void install(GuiInventoryPanel gui) {
+        super.install(gui);
+        // NEI draws the overlay on the slots at the same position, so use the current position of the grid slots
+        List<Slot> craftingGrid = gui.getContainer().getCraftingGridSlots();
+        List<PositionedStack> list = new ArrayList<>();
+        for (int idx = 0; idx < 9 && idx < craftingGrid.size(); idx++) {
+            ItemStack[] ingredient = ingredients[idx];
+            if (ingredient != null) {
+                Slot slot = craftingGrid.get(idx);
+                list.add(new PositionedStack(ingredient, slot.xDisplayPosition, slot.yDisplayPosition));
             }
-            LayoutManager.overlayRenderer = new DefaultOverlayRenderer(
-                    list,
-                    InventoryPanelNEIOverlayHandler.positioner);
         }
+        LayoutManager.overlayRenderer = new DefaultOverlayRenderer(list, new OffsetPositioner(0, 0));
     }
 
     @Override

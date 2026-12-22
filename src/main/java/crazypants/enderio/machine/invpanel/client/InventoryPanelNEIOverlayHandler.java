@@ -11,11 +11,8 @@ import net.minecraft.inventory.Slot;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 
-import codechicken.nei.OffsetPositioner;
 import codechicken.nei.PositionedStack;
-import codechicken.nei.api.DefaultOverlayRenderer;
 import codechicken.nei.api.IOverlayHandler;
-import codechicken.nei.api.IStackPositioner;
 import codechicken.nei.recipe.GuiOverlayButton.ItemOverlayState;
 import codechicken.nei.recipe.IRecipeHandler;
 import crazypants.enderio.machine.invpanel.GuiInventoryPanel;
@@ -24,35 +21,31 @@ import crazypants.enderio.machine.invpanel.StoredCraftingRecipe;
 
 public class InventoryPanelNEIOverlayHandler implements IOverlayHandler {
 
+    /** Position of the top left slot of the crafting grid in NEI's crafting recipes. */
     public static final int NEI_OFFSET_X = 25;
     public static final int NEI_OFFSET_Y = 6;
-
-    private static final int CRAFTING_GRID_OFFSET_X = InventoryPanelContainer.CRAFTING_GRID_X - NEI_OFFSET_X;
-    private static final int CRAFTING_GRID_OFFSET_Y = InventoryPanelContainer.CRAFTING_GRID_Y - NEI_OFFSET_Y;
-
-    public static final IStackPositioner positioner = new OffsetPositioner(
-            CRAFTING_GRID_OFFSET_X,
-            CRAFTING_GRID_OFFSET_Y);
 
     @Override
     public void overlayRecipe(GuiContainer gui, IRecipeHandler recipe, int recipeIndex, boolean shift) {
         GuiInventoryPanel guiInvPanel = (GuiInventoryPanel) gui;
+        InventoryPanelContainer c = guiInvPanel.getContainer();
         List<PositionedStack> ingredients = recipe.getIngredientStacks(recipeIndex);
 
-        if (shift) {
-            shift = guiInvPanel.getContainer().clearCraftingGrid();
-        }
-
-        ItemStack[][] slots = mapSlots(ingredients, guiInvPanel.getContainer());
-        if (slots != null) {
-            CraftingHelperNEI helper = new CraftingHelperNEI(slots);
-            helper.overlayRenderer = new DefaultOverlayRenderer(ingredients, positioner);
-            guiInvPanel.setCraftingHelper(helper);
-            if (shift) {
-                helper.refill(guiInvPanel, 64);
-            }
-        } else {
+        ItemStack[][] slots = mapSlots(ingredients);
+        if (slots == null) {
             guiInvPanel.setCraftingHelper(null);
+            return;
+        }
+        CraftingHelperNEI helper = new CraftingHelperNEI(slots);
+        guiInvPanel.setCraftingHelper(helper);
+        if (shift) {
+            if (helper.matchesGrid(c.getCraftingGridSlots())) {
+                helper.refill(guiInvPanel, 64);
+            } else {
+                // the server moves the items of the grid into the network, fill the grid once that is done
+                c.requestClearCraftingGrid();
+                guiInvPanel.scheduleRefill(64);
+            }
         }
     }
 
@@ -67,7 +60,6 @@ public class InventoryPanelNEIOverlayHandler implements IOverlayHandler {
 
         Map<Item, List<ItemStack>> available = new HashMap<>();
         addSlots(available, c.getCraftingGridSlots());
-        addSlots(available, c.getReturnAreaSlots());
         addSlots(available, c.getPlayerInventorySlots());
         addSlots(available, c.getPlayerHotbarSlots());
         InventoryDatabaseClient db = guiInvPanel.getDatabase();
@@ -132,23 +124,15 @@ public class InventoryPanelNEIOverlayHandler implements IOverlayHandler {
         return null;
     }
 
-    private ItemStack[][] mapSlots(List<PositionedStack> ingredients, InventoryPanelContainer c) {
+    private static ItemStack[][] mapSlots(List<PositionedStack> ingredients) {
         ItemStack[][] slots = new ItemStack[9][];
-        List<Slot> craftingGrid = c.getCraftingGridSlots();
-        int found = 0;
         for (PositionedStack pstack : ingredients) {
-            for (int idx = 0; idx < 9; idx++) {
-                Slot slot = craftingGrid.get(idx);
-                if (slot.xDisplayPosition == pstack.relx + CRAFTING_GRID_OFFSET_X
-                        && slot.yDisplayPosition == pstack.rely + CRAFTING_GRID_OFFSET_Y) {
-                    slots[idx] = pstack.items;
-                    found++;
-                    break;
-                }
+            int dx = pstack.relx - NEI_OFFSET_X;
+            int dy = pstack.rely - NEI_OFFSET_Y;
+            if (dx < 0 || dy < 0 || dx % 18 != 0 || dy % 18 != 0 || dx / 18 > 2 || dy / 18 > 2) {
+                return null;
             }
-        }
-        if (found != ingredients.size()) {
-            return null;
+            slots[(dy / 18) * 3 + dx / 18] = pstack.items;
         }
         return slots;
     }
