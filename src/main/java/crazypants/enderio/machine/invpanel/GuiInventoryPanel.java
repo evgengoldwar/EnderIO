@@ -475,10 +475,10 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
         drawPanel(sx + PANEL_X, sy, PANEL_WIDTH, ySize);
 
         // search field
-        drawSunken(sx + SEARCH_X, sy + 4, SEARCH_WIDTH, 12, 0xFF000000);
+        drawSunken(sx + SEARCH_X, sy + 4, SEARCH_WIDTH, 12, COLOR_SLOT);
 
         // scroll bar track
-        drawSunken(sx + SCROLL_X, sy + GRID_Y, SCROLL_WIDTH, rows * 18 - 2, COLOR_SLOT_DARK);
+        drawSunken(sx + SCROLL_X, sy + GRID_Y, SCROLL_WIDTH, rows * 18 - 2, COLOR_SLOT);
 
         // item grid
         for (int y = 0; y < rows; y++) {
@@ -599,7 +599,7 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
         } else {
             tfFilter.setEnabled(false);
             setText(tfFilter, "");
-            fr.drawString(infoTextOffline, tfFilter.xPosition, tfFilter.yPosition, 0x707070);
+            fr.drawString(infoTextOffline, tfFilter.xPosition, tfFilter.yPosition, 0x404040);
         }
     }
 
