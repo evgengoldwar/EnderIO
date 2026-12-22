@@ -914,7 +914,8 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
                     }
                 } else if (button == 1) {
                     targetSlot = -1;
-                    if (isCtrlKeyDown()) {
+                    if (isShiftKeyDown() || isCtrlKeyDown()) {
+                        // like AE: shift + right click takes a single item
                         count = 1;
                     } else {
                         count = (count + 1) / 2;
