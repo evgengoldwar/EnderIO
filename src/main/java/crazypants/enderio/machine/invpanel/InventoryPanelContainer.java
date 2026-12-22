@@ -39,15 +39,24 @@ import crazypants.enderio.network.PacketHandler;
 public class InventoryPanelContainer extends AbstractMachineContainer<TileInventoryPanel> implements ChangeLog {
 
     /** Left edge of the main panel. The column left of it holds the buttons, the filter and the stored recipes. */
+    /** Far left: slots for items that go into the network. */
+    public static final int INPUT_WIDTH = 44;
+    public static final int INPUT_SLOT_X = 5;
+    public static final int INPUT_SLOT_Y = 18;
+    public static final int INPUT_COLUMNS = 2;
+    public static final int INPUT_ROWS = 5;
+
+    /** Column with the buttons, the filter and the stored recipes. */
+    public static final int LEFT_X = INPUT_WIDTH + 1;
     public static final int LEFT_WIDTH = 24;
-    public static final int PANEL_X = LEFT_WIDTH + 1;
+    public static final int PANEL_X = LEFT_X + LEFT_WIDTH + 1;
     public static final int PANEL_WIDTH = 195;
 
     public static final int CRAFTING_GRID_X = PANEL_X + 30;
     public static final int CRAFTING_RESULT_X = PANEL_X + 122;
     public static final int PLAYER_INV_X = PANEL_X + 8;
 
-    public static final int FILTER_SLOT_X = 4;
+    public static final int FILTER_SLOT_X = LEFT_X + 4;
     public static final int FILTER_SLOT_Y = 63;
 
     // Slot positions of the default layout. The GUI moves the slots when it changes the number of item rows.
@@ -64,6 +73,8 @@ public class InventoryPanelContainer extends AbstractMachineContainer<TileInvent
 
     private int slotCraftResult;
     private int firstSlotCraftingGrid;
+    private int firstSlotInput;
+    private int endSlotInput;
     private int endSlotCraftingGrid;
 
     private boolean storedRecipeExists;
@@ -161,6 +172,15 @@ public class InventoryPanelContainer extends AbstractMachineContainer<TileInvent
             }
         }
         endSlotCraftingGrid = inventorySlots.size();
+
+        // items put here are moved into the network by the tile entity
+        firstSlotInput = inventorySlots.size();
+        for (int y = 0, i = TileInventoryPanel.SLOT_RETURN_START; y < INPUT_ROWS; y++) {
+            for (int x = 0; x < INPUT_COLUMNS; x++, i++) {
+                addSlotToContainer(new Slot(getInv(), i, INPUT_SLOT_X + x * 18, INPUT_SLOT_Y + y * 18));
+            }
+        }
+        endSlotInput = inventorySlots.size();
 
         slotFilter = addSlotToContainer(
                 new Slot(getInv(), TileInventoryPanel.SLOT_VIEW_FILTER, FILTER_SLOT_X, FILTER_SLOT_Y) {
@@ -351,9 +371,8 @@ public class InventoryPanelContainer extends AbstractMachineContainer<TileInvent
 
     @Override
     public ItemStack transferStackInSlot(EntityPlayer player, int slotIndex) {
-        boolean fromPlayer = slotIndex >= startPlayerSlot && slotIndex < endHotBarSlot;
         boolean fromGrid = slotIndex >= firstSlotCraftingGrid && slotIndex < endSlotCraftingGrid;
-        if (!fromPlayer && !fromGrid) {
+        if (!fromGrid) {
             return super.transferStackInSlot(player, slotIndex);
         }
         Slot slot = getSlot(slotIndex);
@@ -364,7 +383,7 @@ public class InventoryPanelContainer extends AbstractMachineContainer<TileInvent
         ItemStack stack = slot.getStack().copy();
         ItemStack original = stack.copy();
         insertIntoNetwork(stack);
-        if (fromGrid && stack.stackSize > 0) {
+        if (stack.stackSize > 0) {
             mergeItemStack(stack, startPlayerSlot, endHotBarSlot, false);
         }
         if (stack.stackSize == original.stackSize) {
@@ -402,6 +421,10 @@ public class InventoryPanelContainer extends AbstractMachineContainer<TileInvent
 
     public List<Slot> getCraftingGridSlots() {
         return inventorySlots.subList(firstSlotCraftingGrid, endSlotCraftingGrid);
+    }
+
+    public List<Slot> getInputSlots() {
+        return inventorySlots.subList(firstSlotInput, endSlotInput);
     }
 
     public List<Slot> getPlayerInventorySlots() {
@@ -501,8 +524,12 @@ public class InventoryPanelContainer extends AbstractMachineContainer<TileInvent
 
     @Override
     protected List<SlotRange> getTargetSlotsForTransfer(int slotIndex, Slot slot) {
-        if (slotIndex == slotCraftResult) {
+        if (slotIndex == slotCraftResult || (slotIndex >= firstSlotInput && slotIndex < endSlotInput)) {
             return Collections.singletonList(getPlayerInventorySlotRange(true));
+        }
+        if (slotIndex >= startPlayerSlot && slotIndex < endHotBarSlot) {
+            // shift click from the player inventory: into the input slots
+            return Collections.singletonList(new SlotRange(firstSlotInput, endSlotInput, false));
         }
         return Collections.emptyList();
     }

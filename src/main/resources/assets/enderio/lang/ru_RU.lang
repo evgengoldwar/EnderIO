@@ -619,6 +619,7 @@ tile.blockInventoryPanel.tooltip.detailed.line1=Даёт удалённый до
 tile.blockInventoryPanel.tooltip.detailed.line2=улучшения дист. осведомлённости в предметных трубах.
 tile.blockInventoryPanel.tooltip.detailed.line3=Использует питательный дистиллят в качестве энергии.
 tile.blockInventoryPanel.tooltip.detailed.line4=Предоставляет постоянную сетку создания.
+enderio.gui.inventorypanel.header.input=Ввод
 enderio.gui.inventorypanel.header.crafting=Сетка создания
 enderio.gui.inventorypanel.header.return=Return area
 enderio.gui.inventorypanel.header.storage=Storage area

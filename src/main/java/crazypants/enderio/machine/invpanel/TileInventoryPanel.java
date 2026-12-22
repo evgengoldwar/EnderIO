@@ -155,6 +155,7 @@ public class TileInventoryPanel extends AbstractMachineEntity implements IFluidH
         } else if (dbServer != null && ++changeLogTicks >= CHANGE_LOG_INTERVAL) {
             // send changes to the client more often than the network scan, so new items can be used without delay
             changeLogTicks = 0;
+            flushReturnArea();
             dbServer.sendChangeLogs();
         }
 
@@ -205,7 +206,7 @@ public class TileInventoryPanel extends AbstractMachineEntity implements IFluidH
     }
 
     /**
-     * Older versions had a return area in the GUI. Items that are still in it are moved into the network.
+     * Moves the items in the input slots into the network.
      */
     private void flushReturnArea() {
         if (!dbServer.isOperational()) {

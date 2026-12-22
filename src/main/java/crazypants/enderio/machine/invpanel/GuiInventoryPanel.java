@@ -60,7 +60,8 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
     private static final int PANEL_X = InventoryPanelContainer.PANEL_X;
     private static final int PANEL_WIDTH = InventoryPanelContainer.PANEL_WIDTH;
     /** Left column: buttons, filter slot and stored recipes. */
-    private static final int LEFT_X = 0;
+    private static final int INPUT_WIDTH = InventoryPanelContainer.INPUT_WIDTH;
+    private static final int LEFT_X = InventoryPanelContainer.LEFT_X;
     private static final int LEFT_WIDTH = InventoryPanelContainer.LEFT_WIDTH;
     private static final int LEFT_BUTTON_X = LEFT_X + 4;
     private static final int RECIPE_Y = 84;
@@ -123,6 +124,7 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
     private int pendingRefillTicks;
 
     private final String headerCrafting;
+    private final String headerInput;
     private final String headerStorage;
     private final String headerInventory;
     private final String infoTextOffline;
@@ -190,6 +192,7 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
         textFields.add(tfFilter);
 
         headerCrafting = EnderIO.lang.localize("gui.inventorypanel.header.crafting");
+        headerInput = EnderIO.lang.localize("gui.inventorypanel.header.input");
         headerStorage = EnderIO.lang.localizeExact("tile.blockInventoryPanel.name");
         headerInventory = EnderIO.lang.localizeExact("container.inventory");
         infoTextOffline = EnderIO.lang.localize("gui.inventorypanel.info.offline");
@@ -459,6 +462,18 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
             drawSlot(sx + LEFT_BUTTON_X, sy + RECIPE_Y + i * 18);
         }
 
+        // input slots
+        int inputBottom = InventoryPanelContainer.INPUT_SLOT_Y + InventoryPanelContainer.INPUT_ROWS * 18;
+        drawPanel(sx, sy, INPUT_WIDTH, inputBottom + 4);
+        for (Slot slot : c.getInputSlots()) {
+            drawSlot(sx + slot.xDisplayPosition, sy + slot.yDisplayPosition);
+        }
+        getFontRenderer().drawString(
+                getFontRenderer().trimStringToWidth(headerInput, INPUT_WIDTH - 8),
+                sx + InventoryPanelContainer.INPUT_SLOT_X,
+                sy + 6,
+                0x404040);
+
         // right column with the tank
         if (!Config.inventoryPanelFree) {
             drawPanel(sx + SIDE_X, sy, SIDE_WIDTH, tankArea.y + tankArea.height + 6);
@@ -504,7 +519,7 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
         // fuel tank
         SmartTank fuelTank = te.fuelTank;
         if (!Config.inventoryPanelFree) {
-            drawSunken(sx + tankArea.x, sy + tankArea.y, tankArea.width, tankArea.height, COLOR_SLOT_DARK);
+            drawSunken(sx + tankArea.x, sy + tankArea.y, tankArea.width, tankArea.height, 0xFFFFFFFF);
             if (fuelTank.getFluidAmount() > 0) {
                 RenderUtil.renderGuiTank(
                         fuelTank.getFluid(),
@@ -815,12 +830,6 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
             scrollToMouse(y - guiTop);
             return;
         }
-        if ((button == 0 || button == 1) && mc.thePlayer.inventory.getItemStack() != null
-                && inventoryArea.contains(x - guiLeft, y - guiTop)) {
-            // like an AE terminal: clicking anywhere on the item grid with an item puts it into the network
-            getContainer().requestInsertHeld(button == 1);
-            return;
-        }
         super.mouseClicked(x, y, button);
 
         x -= guiLeft;
@@ -889,12 +898,6 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
         if (slot instanceof InvSlot) {
             InvSlot invSlot = (InvSlot) slot;
             InventoryDatabaseClient db = getDatabase();
-            ItemStack held = mc.thePlayer.inventory.getItemStack();
-            if (held != null && (button == 0 || button == 1)) {
-                // like an AE terminal: clicking with an item puts it into the network
-                getContainer().requestInsertHeld(button == 1);
-                return;
-            }
             if (invSlot.entry != null && invSlot.stack != null && db != null) {
                 int targetSlot;
                 int count = Math.min(invSlot.stack.stackSize, invSlot.stack.getMaxStackSize());

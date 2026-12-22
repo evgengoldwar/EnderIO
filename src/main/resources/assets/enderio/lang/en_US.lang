@@ -663,6 +663,7 @@ tile.blockInventoryPanel.tooltip.detailed.line1=Allows remote access to inventor
 tile.blockInventoryPanel.tooltip.detailed.line2=Remote Awareness Upgrades in item conduits.
 tile.blockInventoryPanel.tooltip.detailed.line3=Uses Nutrient Distillation for power.
 tile.blockInventoryPanel.tooltip.detailed.line4=Offers a persistent crafting grid.
+enderio.gui.inventorypanel.header.input=Input
 enderio.gui.inventorypanel.header.crafting=Crafting grid
 enderio.gui.inventorypanel.header.return=Return area
 enderio.gui.inventorypanel.header.storage=Storage area
