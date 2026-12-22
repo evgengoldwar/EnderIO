@@ -519,7 +519,7 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
         // fuel tank
         SmartTank fuelTank = te.fuelTank;
         if (!Config.inventoryPanelFree) {
-            drawSunken(sx + tankArea.x, sy + tankArea.y, tankArea.width, tankArea.height, 0xFFFFFFFF);
+            drawSunken(sx + tankArea.x, sy + tankArea.y, tankArea.width, tankArea.height, COLOR_SLOT);
             if (fuelTank.getFluidAmount() > 0) {
                 RenderUtil.renderGuiTank(
                         fuelTank.getFluid(),
