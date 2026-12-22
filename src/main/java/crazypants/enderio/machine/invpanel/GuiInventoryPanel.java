@@ -24,7 +24,6 @@ import com.enderio.core.client.gui.button.ToggleButton;
 import com.enderio.core.client.gui.widget.GhostSlot;
 import com.enderio.core.client.gui.widget.GuiToolTip;
 import com.enderio.core.client.gui.widget.TextFieldEnder;
-import com.enderio.core.client.gui.widget.VScrollbar;
 import com.enderio.core.client.handlers.SpecialTooltipHandler;
 import com.enderio.core.client.render.EnderWidget;
 import com.enderio.core.client.render.RenderUtil;
@@ -60,9 +59,19 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
 
     private static final int PANEL_X = InventoryPanelContainer.PANEL_X;
     private static final int PANEL_WIDTH = InventoryPanelContainer.PANEL_WIDTH;
-    private static final int SIDE_X = PANEL_X + PANEL_WIDTH - 3;
-    private static final int SIDE_WIDTH = 27;
-    private static final int SIDE_BUTTON_X = PANEL_X + PANEL_WIDTH + 5;
+    private static final int SIDE_X = PANEL_X + PANEL_WIDTH + 1;
+    private static final int SIDE_WIDTH = 24;
+    private static final int SIDE_BUTTON_X = SIDE_X + 4;
+
+    private static final ResourceLocation CREATIVE_TABS_TEXTURE = new ResourceLocation(
+            "textures/gui/container/creative_inventory/tabs.png");
+    private static final int SCROLL_X = PANEL_X + 8 + 9 * 18 + 4;
+    private static final int SCROLL_WIDTH = 12;
+    private static final int SCROLL_THUMB_HEIGHT = 15;
+
+    /** The search field covers the right part of the header, aligned with the item grid. */
+    private static final int SEARCH_X = PANEL_X + 8 + 5 * 18 + 6;
+    private static final int SEARCH_WIDTH = PANEL_X + 8 + 9 * 18 - 2 - SEARCH_X;
 
     private static final int GRID_X = PANEL_X + 8;
     private static final int GRID_Y = 18;
@@ -86,7 +95,8 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
     private final ToggleButton btnSync;
     private final IconButton btnExpand;
     private final GuiToolTip ttRefill;
-    private final LayoutScrollbar scrollbar;
+    private int scrollMax;
+    private boolean draggingThumb;
     private final ClearButton btnClear;
     private final GuiToolTip ttSetReceipe;
 
@@ -109,7 +119,6 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
     private final String headerCrafting;
     private final String headerStorage;
     private final String headerInventory;
-    private final String infoTextFilter;
     private final String infoTextOffline;
 
     private CraftingHelper craftingHelper;
@@ -166,11 +175,10 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
         btnExpand = new IconButton(this, ID_EXPAND, SIDE_BUTTON_X, 42, IconEIO.SINGLE_PLUS);
         updateExpandButton();
 
-        tfFilter = new TextFieldEnder(fr, PANEL_X + 82, 6, 104, 10);
+        tfFilter = new TextFieldEnder(fr, SEARCH_X + 2, 6, SEARCH_WIDTH - 3, 10);
         tfFilter.setEnableBackgroundDrawing(false);
         setText(tfFilter, te.getGuiFilterString());
 
-        scrollbar = new LayoutScrollbar(this, PANEL_X + 176, GRID_Y, SMALL_ROWS * 18);
         btnClear = new ClearButton(this, ID_CLEAR, InventoryPanelContainer.CRAFTING_GRID_X - 13, craftingTop);
 
         textFields.add(tfFilter);
@@ -178,7 +186,6 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
         headerCrafting = EnderIO.lang.localize("gui.inventorypanel.header.crafting");
         headerStorage = EnderIO.lang.localizeExact("tile.blockInventoryPanel.name");
         headerInventory = EnderIO.lang.localizeExact("container.inventory");
-        infoTextFilter = EnderIO.lang.localize("gui.inventorypanel.info.filter");
         infoTextOffline = EnderIO.lang.localize("gui.inventorypanel.info.offline");
 
         ArrayList<String> list = new ArrayList<>();
@@ -351,9 +358,8 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
         btnExpand.onGuiInit();
         btnClear.setPosition(InventoryPanelContainer.CRAFTING_GRID_X - 13, craftingTop);
         btnClear.onGuiInit();
-        removeScrollbar(scrollbar);
-        scrollbar.setLayout(GRID_Y, rows * 18);
-        addScrollbar(scrollbar);
+        draggingThumb = false;
+        setScrollPos(scrollPos);
         List<GhostSlot> slots = getGhostSlots();
         for (int i = slots.size() - 1; i >= 0; i--) {
             if (!(slots.get(i) instanceof InvSlot) && !(slots.get(i) instanceof RecipeSlot)) {
@@ -441,7 +447,10 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
         drawPanel(sx + PANEL_X, sy, PANEL_WIDTH, ySize);
 
         // search field
-        drawSunken(sx + tfFilter.xPosition - sx - 2, sy + 5, 108, 11, 0xFF000000);
+        drawSunken(sx + SEARCH_X, sy + 4, SEARCH_WIDTH, 12, 0xFF000000);
+
+        // scroll bar track
+        drawSunken(sx + SCROLL_X, sy + GRID_Y, SCROLL_WIDTH, rows * 18 - 2, COLOR_SLOT_DARK);
 
         // item grid
         for (int y = 0; y < rows; y++) {
@@ -539,7 +548,7 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
 
         int headerColor = 0x404040;
         FontRenderer fr = getFontRenderer();
-        fr.drawString(fr.trimStringToWidth(headerStorage, 72), sx + GRID_X, sy + 6, headerColor);
+        fr.drawString(fr.trimStringToWidth(headerStorage, SEARCH_X - GRID_X - 3), sx + GRID_X, sy + 6, headerColor);
         fr.drawString(headerCrafting, sx + GRID_X, sy + craftingTop - 11, headerColor);
         fr.drawString(headerInventory, sx + GRID_X, sy + inventoryTop - 11, headerColor);
 
@@ -550,16 +559,26 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
         view.updateFilter(tfFilter.getText());
 
         boolean update = view.sortItems();
-        scrollbar.setScrollMax(Math.max(0, (view.getNumEntries() + GHOST_COLUMNS - 1) / GHOST_COLUMNS - rows));
-        if (update || scrollPos != scrollbar.getScrollPos()) {
+        int oldScrollPos = scrollPos;
+        scrollMax = Math.max(0, (view.getNumEntries() + GHOST_COLUMNS - 1) / GHOST_COLUMNS - rows);
+        setScrollPos(scrollPos);
+        if (update || scrollPos != oldScrollPos) {
             updateGhostSlots();
         }
 
+        // scroll bar thumb
+        GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+        mc.getTextureManager().bindTexture(CREATIVE_TABS_TEXTURE);
+        drawTexturedModalRect(
+                sx + SCROLL_X,
+                sy + getThumbY(),
+                scrollMax > 0 ? 232 : 244,
+                0,
+                SCROLL_WIDTH,
+                SCROLL_THUMB_HEIGHT);
+
         if (te.isActive()) {
             tfFilter.setEnabled(true);
-            if (!tfFilter.isFocused() && tfFilter.getText().isEmpty()) {
-                fr.drawString(infoTextFilter, tfFilter.xPosition, tfFilter.yPosition, 0x707070);
-            }
         } else {
             tfFilter.setEnabled(false);
             setText(tfFilter, "");
@@ -705,8 +724,6 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
     }
 
     private void updateGhostSlots() {
-        scrollPos = scrollbar.getScrollPos();
-
         int index = scrollPos * GHOST_COLUMNS;
         int count = view.getNumEntries();
         for (GhostSlot ghostSlot : getGhostSlots()) {
@@ -734,8 +751,65 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
         return FIXED_HEIGHT + SMALL_ROWS * 18;
     }
 
+    // --- scroll bar ---
+
+    private int getThumbY() {
+        int range = rows * 18 - 2 - SCROLL_THUMB_HEIGHT;
+        if (scrollMax <= 0) {
+            return GRID_Y;
+        }
+        return GRID_Y + range * scrollPos / scrollMax;
+    }
+
+    private boolean isOverScrollTrack(int x, int y) {
+        return x >= SCROLL_X && x < SCROLL_X + SCROLL_WIDTH && y >= GRID_Y && y < GRID_Y + rows * 18 - 2;
+    }
+
+    private void setScrollPos(int pos) {
+        int newPos = Math.max(0, Math.min(scrollMax, pos));
+        if (newPos != scrollPos) {
+            scrollPos = newPos;
+            updateGhostSlots();
+        }
+    }
+
+    private void scrollBy(int amount) {
+        setScrollPos(scrollPos + amount);
+    }
+
+    private void scrollToMouse(int y) {
+        int range = rows * 18 - 2 - SCROLL_THUMB_HEIGHT;
+        if (range <= 0 || scrollMax <= 0) {
+            return;
+        }
+        int pos = y - GRID_Y - SCROLL_THUMB_HEIGHT / 2;
+        setScrollPos((pos * scrollMax + range / 2) / range);
+    }
+
+    @Override
+    protected void mouseClickMove(int x, int y, int button, long time) {
+        if (draggingThumb) {
+            scrollToMouse(y - guiTop);
+            return;
+        }
+        super.mouseClickMove(x, y, button, time);
+    }
+
+    @Override
+    protected void mouseMovedOrUp(int x, int y, int button) {
+        if (button >= 0) {
+            draggingThumb = false;
+        }
+        super.mouseMovedOrUp(x, y, button);
+    }
+
     @Override
     protected void mouseClicked(int x, int y, int button) {
+        if (button == 0 && isOverScrollTrack(x - guiLeft, y - guiTop)) {
+            draggingThumb = true;
+            scrollToMouse(y - guiTop);
+            return;
+        }
         super.mouseClicked(x, y, button);
 
         x -= guiLeft;
@@ -779,9 +853,11 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
 
             boolean shift = isShiftKeyDown();
 
-            if (inventoryArea.contains(x, y)) {
+            if (!shift && isOverScrollTrack(x, y)) {
+                scrollBy(-Integer.signum(delta));
+            } else if (inventoryArea.contains(x, y)) {
                 if (!shift) {
-                    scrollbar.scrollBy(-Integer.signum(delta));
+                    scrollBy(-Integer.signum(delta));
                 } else if (hoverGhostSlot instanceof InvSlot) {
                     InvSlot invSlot = (InvSlot) hoverGhostSlot;
                     InventoryDatabaseClient db = getDatabase();
@@ -848,19 +924,6 @@ public class GuiInventoryPanel extends GuiMachineBase<TileInventoryPanel> {
                     getTileEntity().removeStoredCraftingRecipe(recipeSlot.index);
                 }
             }
-        }
-    }
-
-    static class LayoutScrollbar extends VScrollbar {
-
-        LayoutScrollbar(GuiInventoryPanel gui, int x, int y, int height) {
-            super(gui, x, y, height);
-        }
-
-        void setLayout(int y, int height) {
-            this.yOrigin = y;
-            this.height = height;
-            setScrollPos(getScrollPos());
         }
     }
 
